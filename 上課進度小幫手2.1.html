@@ -1,0 +1,3321 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="color-scheme" content="light" />
+  <meta name="theme-color" content="#f1f5f9" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="進度小幫手" />
+  <title>上課進度小幫手</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    /* 基礎亮色保底樣式：即使在慢速網路或樣式庫未載入前，也不會出現全黑或遮罩蓋住頁面 */
+    :root {
+      color-scheme: light;
+    }
+
+    html {
+      background-color: #f1f5f9;
+      -webkit-text-size-adjust: 100%;
+      scroll-behavior: smooth;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background-color: #f1f5f9;
+      color: #1e293b;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+      overflow-x: hidden;
+      padding-bottom: max(1.5rem, env(safe-area-inset-bottom));
+    }
+
+    .app-hidden {
+      display: none !important;
+    }
+
+    /* 隱藏班級頁籤的水平捲軸，維持手機操作滑順清爽 */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    /* 避免 iPhone / iPad Safari 點擊輸入框時自動放大畫面 */
+    @media (max-width: 639px) {
+      input[type="text"],
+      input[type="tel"],
+      input[type="time"],
+      textarea {
+        font-size: 16px !important;
+      }
+    }
+
+    /* 修正 iOS Safari 原生 time 輸入框在彈性/格線排版中的預設寬度溢出問題 */
+    input[type="time"] {
+      -webkit-appearance: none;
+      appearance: none;
+      min-width: 0;
+      width: 100%;
+      display: block;
+      background-color: #ffffff;
+    }
+
+    textarea {
+      resize: none;
+    }
+
+    /* Toast 動畫 */
+    @keyframes toast-in {
+      from {
+        opacity: 0;
+        transform: translate(-50%, 10px);
+      }
+      to {
+        opacity: 1;
+        transform: translate(-50%, 0);
+      }
+    }
+
+    .toast-animate {
+      animation: toast-in 0.18s ease-out;
+    }
+
+    /* 主題移動或新增時的短暫高亮提示 */
+    @keyframes card-flash {
+      0% {
+        box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.45);
+      }
+      100% {
+        box-shadow: 0 0 0 0 rgba(99, 102, 241, 0);
+      }
+    }
+
+    .section-flash {
+      animation: card-flash 0.55s ease-out;
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 antialiased">
+  <noscript>
+    <div style="margin:12px;padding:12px 14px;border-radius:12px;background:#fff7ed;border:1px solid #fdba74;color:#9a3412;font-size:14px;line-height:1.5;">
+      目前環境未啟用 JavaScript，按鈕與自動保存功能將無法運作。若您在 iPhone「檔案」App 預覽，請改用 Safari 打開專屬網址使用。
+    </div>
+  </noscript>
+
+  <!-- 異常保護提示列（僅在發生非預期錯誤時顯示） -->
+  <div id="fatal-error-banner" class="app-hidden hidden bg-rose-50 border-b border-rose-200 px-3 py-2.5 text-xs text-rose-700">
+    <div class="max-w-2xl mx-auto flex items-center justify-between gap-2">
+      <span id="fatal-error-text">系統偵測到異常狀態，已嘗試保護資料。</span>
+      <button id="btn-reload-app" type="button" class="shrink-0 px-2.5 py-1 rounded-lg bg-rose-600 text-white font-semibold">重新整理</button>
+    </div>
+  </div>
+
+  <!-- 頂部固定導覽與班級切換 -->
+  <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 shadow-sm">
+    <div class="max-w-2xl mx-auto px-3 pt-2.5 pb-2 space-y-2">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5 min-w-0">
+          <span class="text-base leading-none shrink-0" aria-hidden="true">📋</span>
+          <h1 class="text-[14.5px] font-bold text-slate-800 tracking-tight truncate">上課進度小幫手</h1>
+          <span id="storage-status-badge" class="hidden app-hidden shrink-0 text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200">暫存模式</span>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button
+            id="btn-open-history"
+            type="button"
+            class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 active:scale-[0.98] text-xs font-semibold text-slate-700 transition"
+          >
+            <span aria-hidden="true">🗂</span>
+            <span>紀錄</span>
+            <span id="history-count-badge" class="min-w-[18px] h-[18px] px-1 inline-flex items-center justify-center rounded-full bg-slate-200 text-[10.5px] font-bold text-slate-700">0</span>
+          </button>
+          <button
+            id="btn-jump-preview"
+            type="button"
+            class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] text-xs font-semibold text-white shadow-sm transition"
+          >
+            <span>預覽</span>
+            <span aria-hidden="true">↓</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 班級切換頁籤列 -->
+      <div class="flex items-center gap-1.5">
+        <div id="class-tabs-container" class="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5" role="tablist" aria-label="班級切換"></div>
+        <button
+          id="btn-add-class"
+          type="button"
+          title="新增班級"
+          aria-label="新增班級"
+          class="shrink-0 w-8 h-8 rounded-lg border border-dashed border-slate-300 bg-slate-50 hover:bg-indigo-50 hover:border-indigo-300 hover:text-indigo-700 text-slate-500 text-sm font-bold flex items-center justify-center transition active:scale-95"
+        >＋</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 主內容區 -->
+  <main class="max-w-2xl mx-auto px-3 pt-3 pb-10 space-y-3">
+    <!-- 主題管理列：快速調整順序與新增文字主題 -->
+    <div class="flex items-center justify-between gap-2 px-0.5">
+      <span class="text-[11px] text-slate-500 truncate">可點各區 ▲▼ 自由調整先後順序</span>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button
+          id="btn-open-order"
+          type="button"
+          class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 active:scale-[0.98] text-xs font-semibold text-slate-700 shadow-sm transition"
+        >
+          <span aria-hidden="true">↕</span>
+          <span>調整順序</span>
+        </button>
+        <button
+          id="btn-add-topic-top"
+          type="button"
+          class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 active:scale-[0.98] text-xs font-semibold text-emerald-700 shadow-sm transition"
+        >＋ 新增主題</button>
+      </div>
+    </div>
+
+    <!-- 動態主題區塊容器（依自訂順序渲染文字主題與清單主題） -->
+    <div id="sections-container" class="space-y-3"></div>
+
+    <!-- 底部快速新增文字主題按鈕 -->
+    <button
+      id="btn-add-topic-bottom"
+      type="button"
+      class="w-full py-2.5 px-3 rounded-2xl border border-dashed border-emerald-300 bg-emerald-50/50 hover:bg-emerald-50 active:scale-[0.99] text-xs font-semibold text-emerald-700 flex items-center justify-center gap-1.5 transition"
+    >＋ 新增文字主題（像「🍀老師叮嚀」、重要公告、攜帶物品……）</button>
+
+    <!-- 班名與固定尾段設定（可折疊） -->
+    <section class="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+      <button
+        id="btn-toggle-footer"
+        type="button"
+        aria-expanded="false"
+        aria-controls="footer-settings-panel"
+        class="w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-slate-50 transition"
+      >
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5">
+            <span aria-hidden="true">⚙️</span>
+            <span class="text-[13px] font-bold text-slate-800">班名與固定尾段設定</span>
+          </div>
+          <p id="footer-summary-text" class="text-[11px] text-slate-500 truncate mt-0.5">點擊展開設定</p>
+        </div>
+        <span id="footer-chevron" class="shrink-0 text-slate-400 text-xs transition-transform duration-200" aria-hidden="true">▼</span>
+      </button>
+
+      <div id="footer-settings-panel" class="app-hidden hidden border-t border-slate-100 bg-slate-50/50 p-3 space-y-3">
+        <!-- 班級名稱與刪除 -->
+        <div class="space-y-1">
+          <div class="flex items-center justify-between gap-2">
+            <label for="input-class-name" class="text-xs font-semibold text-slate-600">班級名稱（顯示在上方切換頁籤）</label>
+            <button
+              id="btn-delete-class"
+              type="button"
+              class="text-[11px] font-medium text-rose-600 hover:text-rose-700 disabled:text-slate-300 disabled:cursor-not-allowed transition"
+            >刪除此班級</button>
+          </div>
+          <input
+            id="input-class-name"
+            type="text"
+            maxlength="40"
+            placeholder="例如：國八數學 A 班"
+            class="w-full rounded-lg border border-slate-200 bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400 transition"
+          />
+        </div>
+
+        <!-- 輔導時段地點（改為與進度相同的卡片式新增、刪除、上下排序） -->
+        <div class="rounded-xl border border-slate-200 bg-white p-2.5 shadow-sm">
+          <div class="flex items-center justify-between gap-2 mb-2">
+            <div class="flex items-center gap-1.5">
+              <span aria-hidden="true">🕐</span>
+              <span class="text-xs font-bold text-slate-700">輔導時段地點</span>
+              <span id="tutoring-slots-count" class="text-[11px] font-semibold px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500">0</span>
+            </div>
+            <button
+              id="btn-add-tutoring-slot"
+              type="button"
+              class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 active:scale-[0.98] text-xs font-semibold text-indigo-700 border border-indigo-200/70 transition"
+            >＋ 新增時段</button>
+          </div>
+          <div id="footer-tutoring-list" class="space-y-2"></div>
+        </div>
+
+        <!-- 電話、任課師、班導師 -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div>
+            <label for="input-phone" class="block text-xs font-semibold text-slate-600 mb-1">☎️ 電話</label>
+            <input
+              id="input-phone"
+              type="tel"
+              placeholder="例如：02-1234-5678"
+              class="w-full rounded-lg border border-slate-200 bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none px-2.5 py-2 text-sm text-slate-800 placeholder:text-slate-400 transition"
+            />
+          </div>
+          <div>
+            <label for="input-subject-teacher" class="block text-xs font-semibold text-slate-600 mb-1">👨‍🏫 任課師</label>
+            <input
+              id="input-subject-teacher"
+              type="text"
+              placeholder="例如：王老師"
+              class="w-full rounded-lg border border-slate-200 bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none px-2.5 py-2 text-sm text-slate-800 placeholder:text-slate-400 transition"
+            />
+          </div>
+          <div>
+            <label for="input-homeroom-teacher" class="block text-xs font-semibold text-slate-600 mb-1">🧑‍🏫 班導師</label>
+            <input
+              id="input-homeroom-teacher"
+              type="text"
+              placeholder="例如：陳老師"
+              class="w-full rounded-lg border border-slate-200 bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none px-2.5 py-2 text-sm text-slate-800 placeholder:text-slate-400 transition"
+            />
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 即時預覽與操作區 -->
+    <section id="preview-section" class="scroll-mt-28 rounded-2xl border border-indigo-200/80 bg-white p-3 shadow-sm space-y-2.5">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5 min-w-0">
+          <span aria-hidden="true">👀</span>
+          <h2 class="text-[13.5px] font-bold text-slate-800">即時預覽</h2>
+          <span id="preview-sync-badge" class="text-[10.5px] font-semibold px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">即時同步</span>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button
+            id="btn-resync-preview"
+            type="button"
+            class="app-hidden hidden text-[11px] font-semibold text-indigo-600 hover:text-indigo-800 underline underline-offset-2 transition"
+          >重新同步</button>
+          <span id="preview-char-count" class="text-[11px] text-slate-400 tabular-nums">0 字</span>
+        </div>
+      </div>
+
+      <p class="text-[11px] text-slate-500 leading-snug">
+        可以直接點進下方文字微調；若再修改上方欄位，預覽會自動依最新欄位更新。
+      </p>
+
+      <textarea
+        id="preview-textarea"
+        rows="8"
+        data-auto-resize="true"
+        data-min-height="168"
+        placeholder="填寫上方內容後，這裡會即時產生完整通知文字……"
+        class="w-full min-h-[168px] rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none px-3 py-2.5 text-[13.5px] leading-relaxed text-slate-800 placeholder:text-slate-400 transition"
+      ></textarea>
+
+      <!-- 大複製按鈕 -->
+      <button
+        id="btn-copy-preview"
+        type="button"
+        class="w-full py-3.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white text-[15px] font-bold tracking-wide shadow-sm flex items-center justify-center gap-2 transition"
+      >
+        <span id="btn-copy-icon" aria-hidden="true">📄</span>
+        <span id="btn-copy-label">複製完整通知文字</span>
+      </button>
+
+      <!-- 次要動作列 -->
+      <div class="grid grid-cols-2 gap-2">
+        <button
+          id="btn-save-record"
+          type="button"
+          class="py-2 px-3 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 active:scale-[0.98] text-xs font-semibold text-indigo-700 transition"
+        >💾 存成紀錄</button>
+        <button
+          id="btn-clear-draft"
+          type="button"
+          class="py-2 px-3 rounded-xl border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 hover:text-rose-600 active:scale-[0.98] text-xs font-semibold text-slate-600 transition"
+        >🧹 清空本班草稿</button>
+      </div>
+
+      <p class="text-center text-[10.5px] text-slate-400">
+        草稿自動保存在本機瀏覽器中，切換班級或關閉頁面不會遺失
+      </p>
+    </section>
+  </main>
+
+  <!-- 歷史紀錄彈窗 -->
+  <div id="history-modal" class="app-hidden hidden fixed inset-0 z-40 flex items-end sm:items-center justify-center bg-slate-900/45 backdrop-blur-[1px] p-0 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="history-modal-title">
+    <div class="w-full sm:max-w-lg max-h-[85vh] bg-white rounded-t-2xl sm:rounded-2xl shadow-xl flex flex-col overflow-hidden">
+      <div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2 shrink-0">
+        <div class="min-w-0">
+          <h3 id="history-modal-title" class="text-sm font-bold text-slate-800 truncate">歷史紀錄</h3>
+          <p id="history-modal-subtitle" class="text-[11px] text-slate-500 truncate">點「叫出改頁數」即可把舊草稿帶回目前畫面</p>
+        </div>
+        <button
+          id="btn-close-history"
+          type="button"
+          aria-label="關閉歷史紀錄"
+          class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500 flex items-center justify-center text-lg leading-none transition"
+        >×</button>
+      </div>
+      <div id="history-list-container" class="flex-1 overflow-y-auto overscroll-contain p-3 space-y-2.5 bg-slate-50/70"></div>
+    </div>
+  </div>
+
+  <!-- 確認彈窗（不使用原生 confirm，避免在部分瀏覽器/WebView 受阻） -->
+  <div id="confirm-modal" class="app-hidden hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[1px] p-4" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title">
+    <div class="w-full max-w-sm bg-white rounded-2xl shadow-xl overflow-hidden">
+      <div class="p-4 space-y-1.5">
+        <h3 id="confirm-modal-title" class="text-[15px] font-bold text-slate-800">請確認</h3>
+        <p id="confirm-modal-message" class="text-xs text-slate-600 leading-relaxed"></p>
+      </div>
+      <div class="px-4 py-3 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-2">
+        <button
+          id="btn-confirm-cancel"
+          type="button"
+          class="px-3.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-600 transition"
+        >取消</button>
+        <button
+          id="btn-confirm-ok"
+          type="button"
+          class="px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-xs font-semibold text-white transition"
+        >確定</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 調整主題順序彈窗 -->
+  <div id="order-modal" class="app-hidden hidden fixed inset-0 z-40 flex items-end sm:items-center justify-center bg-slate-900/45 backdrop-blur-[1px] p-0 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="order-modal-title">
+    <div class="w-full sm:max-w-md max-h-[82vh] bg-white rounded-t-2xl sm:rounded-2xl shadow-xl flex flex-col overflow-hidden">
+      <div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2 shrink-0">
+        <div class="min-w-0">
+          <h3 id="order-modal-title" class="text-sm font-bold text-slate-800 truncate">調整主題先後順序</h3>
+          <p class="text-[11px] text-slate-500 truncate">點 ▲ ▼ 立即調動，畫面與通知預覽會同步更新</p>
+        </div>
+        <button
+          id="btn-close-order-modal"
+          type="button"
+          aria-label="關閉順序調整視窗"
+          class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500 flex items-center justify-center text-lg leading-none transition"
+        >×</button>
+      </div>
+      <div id="order-list-container" class="flex-1 overflow-y-auto overscroll-contain p-3 space-y-2 bg-slate-50/70"></div>
+      <div class="px-4 py-3 bg-white border-t border-slate-100 flex items-center justify-between gap-2 shrink-0">
+        <button
+          id="btn-reset-order"
+          type="button"
+          class="text-xs font-medium text-slate-500 hover:text-indigo-600 transition"
+        >還原預設順序</button>
+        <button
+          id="btn-done-order"
+          type="button"
+          class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-xs font-semibold text-white transition"
+        >完成</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 新增／編輯文字主題彈窗 -->
+  <div id="topic-modal" class="app-hidden hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-[1px] p-0 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="topic-modal-title">
+    <div class="w-full sm:max-w-md max-h-[88vh] bg-white rounded-t-2xl sm:rounded-2xl shadow-xl flex flex-col overflow-hidden">
+      <div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2 shrink-0">
+        <h3 id="topic-modal-title" class="text-sm font-bold text-slate-800">新增文字主題</h3>
+        <button
+          id="btn-close-topic-modal"
+          type="button"
+          aria-label="關閉主題編輯視窗"
+          class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500 flex items-center justify-center text-lg leading-none transition"
+        >×</button>
+      </div>
+
+      <div class="flex-1 overflow-y-auto overscroll-contain p-4 space-y-3.5">
+        <!-- 常用主題模板（僅新增模式顯示） -->
+        <div id="topic-presets-section" class="space-y-1.5">
+          <span class="block text-xs font-semibold text-slate-600">快速套用常用主題（選填）</span>
+          <div id="topic-presets-grid" class="flex flex-wrap gap-1.5"></div>
+        </div>
+
+        <!-- 圖示與主題名稱 -->
+        <div class="space-y-1.5">
+          <span class="block text-xs font-semibold text-slate-600">圖示與主題名稱</span>
+          <div class="flex items-center gap-2">
+            <input
+              id="input-topic-icon"
+              type="text"
+              maxlength="12"
+              aria-label="主題圖示"
+              placeholder="圖示"
+              class="w-16 shrink-0 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none px-2 py-2 text-center text-base text-slate-800 placeholder:text-xs placeholder:text-slate-400 transition"
+            />
+            <input
+              id="input-topic-title"
+              type="text"
+              maxlength="24"
+              aria-label="主題名稱"
+              placeholder="例如：老師叮嚀、重要公告"
+              class="flex-1 min-w-0 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400 transition"
+            />
+          </div>
+          <p id="topic-form-error" class="app-hidden hidden text-[11.5px] font-medium text-rose-600"></p>
+        </div>
+
+        <!-- 快速圖示挑選 -->
+        <div class="space-y-1.5">
+          <span class="block text-xs font-semibold text-slate-600">快速選圖示</span>
+          <div id="topic-emoji-grid" class="grid grid-cols-8 sm:grid-cols-9 gap-1.5"></div>
+        </div>
+
+        <!-- 新增位置（僅新增模式顯示） -->
+        <div id="topic-position-section" class="space-y-1.5">
+          <span class="block text-xs font-semibold text-slate-600">放入位置（之後仍可自由排序）</span>
+          <div class="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              data-topic-position="start"
+              class="py-2 px-3 rounded-lg border text-xs font-semibold transition"
+            >放到最前面</button>
+            <button
+              type="button"
+              data-topic-position="end"
+              class="py-2 px-3 rounded-lg border text-xs font-semibold transition"
+            >放到最後面</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="px-4 py-3 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-2 shrink-0">
+        <button
+          id="btn-cancel-topic-modal"
+          type="button"
+          class="px-3.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-600 transition"
+        >取消</button>
+        <button
+          id="btn-save-topic-modal"
+          type="button"
+          class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-xs font-semibold text-white transition"
+        >新增主題</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast 提示訊息（含復原按鈕） -->
+  <div
+    id="toast-container"
+    class="app-hidden hidden toast-animate fixed bottom-5 left-1/2 -translate-x-1/2 z-[60] max-w-[92vw] px-3.5 py-2.5 rounded-xl bg-slate-900/95 text-white text-xs font-medium shadow-lg flex items-center gap-3"
+    role="status"
+    aria-live="polite"
+  >
+    <span id="toast-message" class="leading-snug"></span>
+    <button
+      id="toast-action-btn"
+      type="button"
+      class="app-hidden hidden shrink-0 px-2 py-1 rounded-md bg-amber-400 hover:bg-amber-300 text-slate-900 text-[11px] font-bold transition"
+    ></button>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      // ===== 常數設定 =====
+      const STORAGE_KEY = 'class_progress_helper_v1';
+      const LEGACY_KEYS = ['classProgressHelperV1', 'class_progress_helper', 'progress_helper_state'];
+      const MAX_RECORDS_PER_CLASS = 100;
+      const SECTIONS = ['progress', 'homework', 'tutoring'];
+      const ITEM_TYPES = ['教材', '作業', '段精', '自訂文字'];
+      const VOLUMES = ['⑴', '⑵', '⑶', '⑷', '⑸'];
+      const WEEKDAYS = ['週一', '週二', '週三', '週四', '週五', '週六', '週日'];
+      const QUICK_NOTES = ['老師講解', '學生練習'];
+      const NUMBER_BADGES = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟'];
+      const TIME_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+      // 內建清單型主題資訊
+      const LIST_SECTION_META = {
+        progress: { icon: '📌', title: '進度', defaultType: '教材' },
+        homework: { icon: '📚', title: '作業', defaultType: '作業' },
+        tutoring: { icon: '📖', title: '輔導內容', defaultType: '段精' }
+      };
+
+      // 預設文字主題（可自由新增、修改名稱／圖示、刪除與排序）
+      const DEFAULT_TEXT_TOPICS = [
+        { id: 'topic_teacher_note', icon: '🍀', title: '老師叮嚀', placeholder: '輸入給學生或家長的溫馨叮嚀……' },
+        { id: 'topic_reminder', icon: '‼️', title: '老師提醒', placeholder: '輸入重要通知、攜帶物品或注意事項……' },
+        { id: 'topic_next_exam', icon: '📝', title: '下週考試', placeholder: '例如：第 3 章小考（範圍：3-1～3-2）' }
+      ];
+
+      // 預設主題先後順序
+      const DEFAULT_SECTION_ORDER = [
+        'topic_teacher_note',
+        'topic_reminder',
+        'progress',
+        'homework',
+        'topic_next_exam',
+        'tutoring'
+      ];
+
+      const TOPIC_EMOJI_PRESETS = ['🍀', '‼️', '📝', '📢', '💡', '🎯', '⚠️', '📅', '🎒', '✨', '💬', '🔔', '🏆', '❤️', '📌', '🎉'];
+
+      const TOPIC_TEMPLATES = [
+        { icon: '🍀', title: '老師叮嚀', placeholder: '輸入給學生或家長的溫馨叮嚀……' },
+        { icon: '‼️', title: '老師提醒', placeholder: '輸入重要通知、攜帶物品或注意事項……' },
+        { icon: '📝', title: '下週考試', placeholder: '例如：第 3 章小考（範圍：3-1～3-2）' },
+        { icon: '📢', title: '重要公告', placeholder: '輸入想公告給家長與學生的訊息……' },
+        { icon: '🎒', title: '攜帶物品', placeholder: '例如：計算機、圓規、訂正完的考卷' },
+        { icon: '📅', title: '調課通知', placeholder: '例如：下週五改至週六早上上課' },
+        { icon: '💡', title: '學習重點', placeholder: '輸入本週關鍵觀念或複習建議……' },
+        { icon: '✨', title: '特別加分', placeholder: '例如：全對同學獲得貼紙一張' }
+      ];
+
+      // ===== 執行期狀態 =====
+      let state = null;
+      let storageAvailable = true;
+      let quotaWarned = false;
+      let toastTimer = null;
+      let toastActionHandler = null;
+      let confirmHandler = null;
+      let copyResetTimer = null;
+      let lastAutoSyncToastAt = 0;
+      let footerPanelOpen = false;
+      let resizeRafId = null;
+      let topicModalState = { mode: 'add', topicId: null, position: 'end', placeholder: '' };
+      let lastMovedSectionId = null;
+
+      // ===== 基礎工具函式 =====
+      function uid(prefix = 'id') {
+        return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+      }
+
+      function toSafeString(value) {
+        if (value === null || value === undefined) return '';
+        return String(value);
+      }
+
+      function escapeHtml(value) {
+        return toSafeString(value)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function deepClone(value) {
+        if (typeof structuredClone === 'function') {
+          try {
+            return structuredClone(value);
+          } catch (_) {
+            // 若環境不支援 structuredClone，改用 JSON 序列化備援
+          }
+        }
+        return JSON.parse(JSON.stringify(value));
+      }
+
+      function setVisible(el, visible) {
+        if (!el) return;
+        el.classList.toggle('hidden', !visible);
+        el.classList.toggle('app-hidden', !visible);
+      }
+
+      function isVisible(el) {
+        if (!el) return false;
+        return !el.classList.contains('hidden') && !el.classList.contains('app-hidden');
+      }
+
+      function getNumberBadge(index) {
+        if (index >= 0 && index < NUMBER_BADGES.length) {
+          return NUMBER_BADGES[index];
+        }
+        return `${index + 1}. `;
+      }
+
+      function isValidTime(value) {
+        return typeof value === 'string' && TIME_REGEX.test(value.trim());
+      }
+
+      function formatDateTime(isoString) {
+        if (!isoString) return '未知時間';
+        const d = new Date(isoString);
+        if (Number.isNaN(d.getTime())) return '未知時間';
+        const pad = (n) => String(n).padStart(2, '0');
+        return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      }
+
+      // 頁碼格式化：23 -> p23、p23 -> p23、P.23 -> p23；純文字（如「講義」）維持原樣
+      function formatPageToken(raw) {
+        const trimmed = toSafeString(raw).trim();
+        if (!trimmed) return '';
+        if (/^p\.?\s*/i.test(trimmed)) {
+          const rest = trimmed.replace(/^p\.?\s*/i, '').trim();
+          return rest ? `p${rest}` : '';
+        }
+        if (/^\d/.test(trimmed)) {
+          return `p${trimmed}`;
+        }
+        return trimmed;
+      }
+
+      function formatSingleRange(startRaw, endRaw) {
+        const s = formatPageToken(startRaw);
+        const e = formatPageToken(endRaw);
+        if (s && e) {
+          return s === e ? s : `${s}～${e}`;
+        }
+        return s || e || '';
+      }
+
+      function formatPageRange(item) {
+        const parts = [];
+        const r1 = formatSingleRange(item.p1Start, item.p1End);
+        if (r1) parts.push(r1);
+        if (item.showRange2) {
+          const r2 = formatSingleRange(item.p2Start, item.p2End);
+          if (r2) parts.push(r2);
+        }
+        return parts.join('、');
+      }
+
+      function formatNote(raw) {
+        let trimmed = toSafeString(raw).trim();
+        if (!trimmed) return '';
+        // 避免重複包一層括號
+        const stripped = trimmed.replace(/^[（(]([\s\S]*)[）)]$/, '$1').trim();
+        return stripped ? `（${stripped}）` : '';
+      }
+
+      function formatItemLine(item) {
+        if (!item) return '';
+        if (item.type === '自訂文字') {
+          return toSafeString(item.customText).trim();
+        }
+        const type = ITEM_TYPES.includes(item.type) ? item.type : '教材';
+        const vol = VOLUMES.includes(item.volume) ? item.volume : '';
+        const pages = formatPageRange(item);
+        const note = formatNote(item.note);
+
+        let text = `${type}${vol}`;
+        if (pages) {
+          // 保留「段精⑶p1～p4」與「作業⑶ p25～p28」的視覺習慣
+          text += type === '段精' ? pages : ` ${pages}`;
+        }
+        if (note) {
+          text += note;
+        }
+        return text.trim();
+      }
+
+      function formatTutoringSlotLine(slot) {
+        if (!slot) return '';
+        if (slot.mode === 'custom') {
+          return toSafeString(slot.customText).trim();
+        }
+        const day = WEEKDAYS.includes(slot.day) ? slot.day : '';
+        const start = toSafeString(slot.startTime).trim();
+        const end = toSafeString(slot.endTime).trim();
+        let timeRange = '';
+        if (start && end) {
+          timeRange = start === end ? start : `${start}～${end}`;
+        } else if (start) {
+          timeRange = start;
+        } else if (end) {
+          timeRange = end;
+        }
+        const location = toSafeString(slot.location).trim();
+        return [day, timeRange, location].filter(Boolean).join(' ');
+      }
+
+      // ===== 資料結構建立與正規化 =====
+      function createEmptyItem(type = '教材') {
+        return {
+          id: uid('item'),
+          type: ITEM_TYPES.includes(type) ? type : '教材',
+          volume: '',
+          p1Start: '',
+          p1End: '',
+          p2Start: '',
+          p2End: '',
+          showRange2: false,
+          note: '',
+          customText: ''
+        };
+      }
+
+      function createEmptyTutoringSlot(mode = 'weekday') {
+        return {
+          id: uid('tslot'),
+          mode: mode === 'custom' ? 'custom' : 'weekday',
+          day: '',
+          startTime: '',
+          endTime: '',
+          location: '',
+          customText: ''
+        };
+      }
+
+      // 去除主題名稱尾端多餘的冒號，避免輸出時出現「：：」
+      function cleanTopicTitle(rawTitle) {
+        return toSafeString(rawTitle).trim().replace(/[：:]+\s*$/, '').trim();
+      }
+
+      function createDefaultTextTopics(initialValues = {}) {
+        const valueById = {
+          topic_teacher_note: initialValues.teacherNote,
+          topic_reminder: initialValues.reminder,
+          topic_next_exam: initialValues.nextExam
+        };
+        return DEFAULT_TEXT_TOPICS.map((def) => ({
+          id: def.id,
+          icon: def.icon,
+          title: def.title,
+          content: toSafeString(valueById[def.id]),
+          placeholder: def.placeholder
+        }));
+      }
+
+      function createEmptyTextTopic({ id, icon = '📢', title = '自訂主題', content = '', placeholder = '輸入內容……' } = {}) {
+        return {
+          id: typeof id === 'string' && id ? id : uid('topic'),
+          icon: toSafeString(icon).trim(),
+          title: cleanTopicTitle(title) || '自訂主題',
+          content: toSafeString(content),
+          placeholder: toSafeString(placeholder).trim() || '輸入內容……'
+        };
+      }
+
+      function normalizeTextTopic(raw, fallbackIndex = 0) {
+        const obj = raw && typeof raw === 'object' ? raw : {};
+        const fallbackTitle = `自訂主題 ${fallbackIndex + 1}`;
+        return {
+          id: typeof obj.id === 'string' && obj.id ? obj.id : uid('topic'),
+          icon: toSafeString(obj.icon).trim(),
+          title: cleanTopicTitle(obj.title) || fallbackTitle,
+          content: toSafeString(obj.content),
+          placeholder: toSafeString(obj.placeholder).trim() || '輸入內容……'
+        };
+      }
+
+      function normalizeSectionOrder(rawOrder, textTopics) {
+        const topics = Array.isArray(textTopics) ? textTopics : [];
+        const validSet = new Set([...SECTIONS, ...topics.map((t) => t.id)]);
+        const result = [];
+        const seen = new Set();
+
+        const pushIfValid = (id) => {
+          if (typeof id !== 'string' || !validSet.has(id) || seen.has(id)) return;
+          seen.add(id);
+          result.push(id);
+        };
+
+        if (Array.isArray(rawOrder)) {
+          rawOrder.forEach(pushIfValid);
+        } else {
+          // 舊資料沒有自訂順序時，套用預設順序
+          DEFAULT_SECTION_ORDER.forEach(pushIfValid);
+        }
+
+        // 補齊任何遺漏的預設區塊或文字主題，確保不會消失
+        DEFAULT_SECTION_ORDER.forEach(pushIfValid);
+        topics.forEach((t) => pushIfValid(t.id));
+        SECTIONS.forEach(pushIfValid);
+        return result;
+      }
+
+      function createEmptyDraft() {
+        return {
+          textTopics: createDefaultTextTopics(),
+          progress: [],
+          homework: [],
+          tutoring: [],
+          sectionOrder: [...DEFAULT_SECTION_ORDER],
+          isPreviewEdited: false,
+          previewManualText: ''
+        };
+      }
+
+      function createEmptyFooter() {
+        return {
+          tutoringSlots: [],
+          phone: '',
+          subjectTeacher: '',
+          homeroomTeacher: ''
+        };
+      }
+
+      function createEmptyClass(name, withDemo = false) {
+        if (withDemo) {
+          // 示範資料僅包含無個資的教學範例，方便首次開啟直接預覽排版
+          return {
+            id: uid('cls'),
+            name: toSafeString(name).trim() || '班級一',
+            draft: {
+              textTopics: createDefaultTextTopics({
+                teacherNote: '天氣轉涼，記得多帶件外套喔！',
+                reminder: '下次上課請記得帶直尺與紅筆',
+                nextExam: '第 2 章小考（範圍：2-1～2-2）'
+              }),
+              progress: [
+                {
+                  id: uid('item'),
+                  type: '教材',
+                  volume: '⑶',
+                  p1Start: '23',
+                  p1End: '24',
+                  p2Start: '31',
+                  p2End: '32',
+                  showRange2: true,
+                  note: '老師講解7',
+                  customText: ''
+                }
+              ],
+              homework: [
+                {
+                  id: uid('item'),
+                  type: '作業',
+                  volume: '⑶',
+                  p1Start: '25',
+                  p1End: '28',
+                  p2Start: '',
+                  p2End: '',
+                  showRange2: false,
+                  note: '學生練習7',
+                  customText: ''
+                }
+              ],
+              tutoring: [
+                {
+                  id: uid('item'),
+                  type: '段精',
+                  volume: '⑶',
+                  p1Start: '1',
+                  p1End: '4',
+                  p2Start: '',
+                  p2End: '',
+                  showRange2: false,
+                  note: '',
+                  customText: ''
+                }
+              ],
+              sectionOrder: [...DEFAULT_SECTION_ORDER],
+              isPreviewEdited: false,
+              previewManualText: ''
+            },
+            footer: createEmptyFooter(),
+            records: []
+          };
+        }
+
+        return {
+          id: uid('cls'),
+          name: toSafeString(name).trim() || '新班級',
+          draft: createEmptyDraft(),
+          footer: createEmptyFooter(),
+          records: []
+        };
+      }
+
+      function normalizeItem(raw) {
+        const obj = raw && typeof raw === 'object' ? raw : {};
+        const type = ITEM_TYPES.includes(obj.type) ? obj.type : '教材';
+        const p2Start = toSafeString(obj.p2Start);
+        const p2End = toSafeString(obj.p2End);
+        return {
+          id: typeof obj.id === 'string' && obj.id ? obj.id : uid('item'),
+          type,
+          volume: VOLUMES.includes(obj.volume) ? obj.volume : '',
+          p1Start: toSafeString(obj.p1Start),
+          p1End: toSafeString(obj.p1End),
+          p2Start,
+          p2End,
+          showRange2: Boolean(obj.showRange2 || p2Start.trim() || p2End.trim()),
+          note: toSafeString(obj.note),
+          customText: toSafeString(obj.customText)
+        };
+      }
+
+      function normalizeTutoringSlot(raw) {
+        const obj = raw && typeof raw === 'object' ? raw : {};
+        const mode = obj.mode === 'custom' ? 'custom' : 'weekday';
+        const rawStart = toSafeString(obj.startTime).trim();
+        const rawEnd = toSafeString(obj.endTime).trim();
+        return {
+          id: typeof obj.id === 'string' && obj.id ? obj.id : uid('tslot'),
+          mode,
+          day: WEEKDAYS.includes(obj.day) ? obj.day : '',
+          startTime: isValidTime(rawStart) ? rawStart : '',
+          endTime: isValidTime(rawEnd) ? rawEnd : '',
+          location: toSafeString(obj.location),
+          customText: toSafeString(obj.customText)
+        };
+      }
+
+      function normalizeDraft(raw) {
+        const obj = raw && typeof raw === 'object' ? raw : {};
+        const normalizeList = (arr) => (Array.isArray(arr) ? arr.filter((x) => x && typeof x === 'object').map(normalizeItem) : []);
+        const isEdited = Boolean(obj.isPreviewEdited);
+
+        let textTopics;
+        if (Array.isArray(obj.textTopics)) {
+          // 確保每個文字主題 ID 唯一，避免舊資料重複 ID 影響排序與刪除
+          const seenIds = new Set();
+          textTopics = obj.textTopics
+            .filter((x) => x && typeof x === 'object')
+            .map((x, idx) => {
+              const normalized = normalizeTextTopic(x, idx);
+              if (seenIds.has(normalized.id) || SECTIONS.includes(normalized.id)) {
+                normalized.id = uid('topic');
+              }
+              seenIds.add(normalized.id);
+              return normalized;
+            });
+        } else {
+          // 自動遷移舊版固定的 teacherNote / reminder / nextExam 欄位
+          textTopics = createDefaultTextTopics({
+            teacherNote: obj.teacherNote,
+            reminder: obj.reminder,
+            nextExam: obj.nextExam
+          });
+        }
+
+        const sectionOrder = normalizeSectionOrder(obj.sectionOrder, textTopics);
+
+        return {
+          textTopics,
+          progress: normalizeList(obj.progress),
+          homework: normalizeList(obj.homework),
+          tutoring: normalizeList(obj.tutoring),
+          sectionOrder,
+          isPreviewEdited: isEdited,
+          previewManualText: isEdited ? toSafeString(obj.previewManualText) : ''
+        };
+      }
+
+      function normalizeFooter(raw) {
+        const obj = raw && typeof raw === 'object' ? raw : {};
+        let tutoringSlots = [];
+        if (Array.isArray(obj.tutoringSlots)) {
+          tutoringSlots = obj.tutoringSlots
+            .filter((s) => s && typeof s === 'object')
+            .map(normalizeTutoringSlot);
+        } else if (typeof obj.tutoringInfo === 'string' && obj.tutoringInfo.trim()) {
+          // 相容舊版純文字「輔導時段地點」，自動轉成一筆自訂文字卡片
+          tutoringSlots = [{
+            id: uid('tslot'),
+            mode: 'custom',
+            day: '',
+            startTime: '',
+            endTime: '',
+            location: '',
+            customText: obj.tutoringInfo.trim()
+          }];
+        }
+
+        return {
+          tutoringSlots,
+          phone: toSafeString(obj.phone),
+          subjectTeacher: toSafeString(obj.subjectTeacher),
+          homeroomTeacher: toSafeString(obj.homeroomTeacher)
+        };
+      }
+
+      function normalizeRecord(raw) {
+        if (!raw || typeof raw !== 'object') return null;
+        const text = toSafeString(raw.text);
+        if (!text.trim()) return null;
+        return {
+          id: typeof raw.id === 'string' && raw.id ? raw.id : uid('rec'),
+          createdAt: typeof raw.createdAt === 'string' && raw.createdAt ? raw.createdAt : new Date().toISOString(),
+          text,
+          wasManualEdited: Boolean(raw.wasManualEdited),
+          draftSnapshot: raw.draftSnapshot && typeof raw.draftSnapshot === 'object'
+            ? { ...normalizeDraft(raw.draftSnapshot), isPreviewEdited: false, previewManualText: '' }
+            : null
+        };
+      }
+
+      function normalizeClass(raw, idx) {
+        const obj = raw && typeof raw === 'object' ? raw : {};
+        const fallbackName = idx === 0 ? '班級一' : idx === 1 ? '班級二' : `班級 ${idx + 1}`;
+        const records = Array.isArray(obj.records)
+          ? obj.records.map(normalizeRecord).filter(Boolean).slice(0, MAX_RECORDS_PER_CLASS)
+          : [];
+        return {
+          id: typeof obj.id === 'string' && obj.id ? obj.id : uid('cls'),
+          name: toSafeString(obj.name).trim() || fallbackName,
+          draft: normalizeDraft(obj.draft),
+          footer: normalizeFooter(obj.footer),
+          records
+        };
+      }
+
+      function createDefaultState() {
+        const class1 = createEmptyClass('班級一', true);
+        const class2 = createEmptyClass('班級二', false);
+        return {
+          version: 3,
+          activeClassId: class1.id,
+          classes: [class1, class2]
+        };
+      }
+
+      // ===== 本地儲存讀寫（含環境異常與空間不足防護） =====
+      function detectStorage() {
+        try {
+          const testKey = '__cph_test__';
+          window.localStorage.setItem(testKey, '1');
+          window.localStorage.removeItem(testKey);
+          return true;
+        } catch (_) {
+          return false;
+        }
+      }
+
+      function tryParseSavedState(rawJson) {
+        if (!rawJson) return null;
+        try {
+          const parsed = JSON.parse(rawJson);
+          if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.classes) || parsed.classes.length === 0) {
+            return null;
+          }
+          const classes = parsed.classes
+            .filter((c) => c && typeof c === 'object')
+            .map((c, idx) => normalizeClass(c, idx));
+          if (classes.length === 0) return null;
+          const activeExists = classes.some((c) => c.id === parsed.activeClassId);
+          return {
+            version: 3,
+            activeClassId: activeExists ? parsed.activeClassId : classes[0].id,
+            classes
+          };
+        } catch (_) {
+          return null;
+        }
+      }
+
+      function loadState() {
+        storageAvailable = detectStorage();
+        setVisible(document.getElementById('storage-status-badge'), !storageAvailable);
+
+        if (!storageAvailable) {
+          return createDefaultState();
+        }
+
+        try {
+          const primary = tryParseSavedState(window.localStorage.getItem(STORAGE_KEY));
+          if (primary) return primary;
+
+          // 嘗試相容可能存在的舊鍵名
+          for (const key of LEGACY_KEYS) {
+            const legacy = tryParseSavedState(window.localStorage.getItem(key));
+            if (legacy) {
+              return legacy;
+            }
+          }
+        } catch (_) {
+          storageAvailable = false;
+          setVisible(document.getElementById('storage-status-badge'), true);
+        }
+
+        return createDefaultState();
+      }
+
+      function saveState() {
+        if (!storageAvailable || !state) return;
+        try {
+          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch (err) {
+          const isQuota = err && (err.name === 'QuotaExceededError' || err.code === 22 || err.code === 1014);
+          if (isQuota && !quotaWarned) {
+            quotaWarned = true;
+            showToast('儲存空間已滿，建議刪除部分舊紀錄以確保持續自動保存', { duration: 5000 });
+          } else if (!isQuota) {
+            storageAvailable = false;
+            setVisible(document.getElementById('storage-status-badge'), true);
+          }
+        }
+      }
+
+      function getActiveClass() {
+        if (!state || !Array.isArray(state.classes) || state.classes.length === 0) {
+          state = createDefaultState();
+        }
+        let found = state.classes.find((c) => c.id === state.activeClassId);
+        if (!found) {
+          found = state.classes[0];
+          state.activeClassId = found.id;
+        }
+        return found;
+      }
+
+      // ===== 通知文字組裝 =====
+      function buildNotificationText(cls) {
+        const draft = cls.draft || createEmptyDraft();
+        const blocks = [];
+        const textTopics = Array.isArray(draft.textTopics) ? draft.textTopics : [];
+        const topicMap = new Map(textTopics.map((t) => [t.id, t]));
+        const order = normalizeSectionOrder(draft.sectionOrder, textTopics);
+
+        // 依使用者自訂的主題順序逐一組裝（留白的主題會自動隱藏）
+        order.forEach((secId) => {
+          if (LIST_SECTION_META[secId]) {
+            const meta = LIST_SECTION_META[secId];
+            const lines = (Array.isArray(draft[secId]) ? draft[secId] : [])
+              .map(formatItemLine)
+              .filter(Boolean);
+            if (lines.length > 0) {
+              blocks.push(`${meta.icon}${meta.title}：\n${lines.map((line, i) => `${getNumberBadge(i)}${line}`).join('\n')}`);
+            }
+            return;
+          }
+
+          const topic = topicMap.get(secId);
+          if (topic) {
+            const content = toSafeString(topic.content).trim();
+            if (content) {
+              const cleanIcon = toSafeString(topic.icon).trim();
+              const cleanTitle = cleanTopicTitle(topic.title) || '自訂主題';
+              blocks.push(`${cleanIcon}${cleanTitle}：\n${content}`);
+            }
+          }
+        });
+
+        // 固定尾段（維持在同一區塊內）
+        const footer = cls.footer || createEmptyFooter();
+        const footerLines = [];
+        const tutoringSlotLines = (Array.isArray(footer.tutoringSlots) ? footer.tutoringSlots : [])
+          .map(formatTutoringSlotLine)
+          .filter(Boolean);
+        if (tutoringSlotLines.length === 1) {
+          footerLines.push(`🕐輔導時段地點：${tutoringSlotLines[0]}`);
+        } else if (tutoringSlotLines.length > 1) {
+          footerLines.push(`🕐輔導時段地點：\n${tutoringSlotLines.join('\n')}`);
+        }
+        const phone = toSafeString(footer.phone).trim();
+        if (phone) {
+          footerLines.push(`☎️電話：${phone}`);
+        }
+        const subjectTeacher = toSafeString(footer.subjectTeacher).trim();
+        if (subjectTeacher) {
+          footerLines.push(`👨‍🏫任課師：${subjectTeacher}`);
+        }
+        const homeroomTeacher = toSafeString(footer.homeroomTeacher).trim();
+        if (homeroomTeacher) {
+          footerLines.push(`🧑‍🏫班導師：${homeroomTeacher}`);
+        }
+        if (footerLines.length > 0) {
+          blocks.push(footerLines.join('\n'));
+        }
+
+        // 每個主題之間空一行
+        return blocks.join('\n\n');
+      }
+
+      // ===== 自動調整高度與複製 =====
+      function autoResize(el) {
+        if (!el) return;
+        const preserveScroll = document.activeElement === el;
+        const savedScrollY = preserveScroll ? window.scrollY : 0;
+
+        const minHeight = Number(el.dataset.minHeight) || 56;
+        const style = window.getComputedStyle(el);
+        const borderHeight = style.boxSizing === 'border-box'
+          ? (parseFloat(style.borderTopWidth) || 0) + (parseFloat(style.borderBottomWidth) || 0)
+          : 0;
+
+        el.style.height = 'auto';
+        const targetHeight = Math.max(minHeight, Math.ceil(el.scrollHeight + borderHeight + 2));
+        el.style.height = `${targetHeight}px`;
+
+        if (preserveScroll && Math.abs(window.scrollY - savedScrollY) > 1) {
+          window.scrollTo({ top: savedScrollY, behavior: 'auto' });
+        }
+      }
+
+      function autoResizeAll() {
+        document.querySelectorAll('textarea[data-auto-resize]').forEach((el) => {
+          autoResize(el);
+        });
+      }
+
+      function scheduleAutoResizeAll() {
+        if (resizeRafId !== null) {
+          window.cancelAnimationFrame(resizeRafId);
+        }
+        resizeRafId = window.requestAnimationFrame(() => {
+          resizeRafId = null;
+          autoResizeAll();
+        });
+      }
+
+      async function copyText(text) {
+        const content = toSafeString(text);
+        if (!content.trim()) {
+          showToast('目前沒有可複製的內容');
+          return false;
+        }
+
+        // 優先嘗試 Clipboard API（HTTPS 環境下最順暢）
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function' && window.isSecureContext) {
+          try {
+            await navigator.clipboard.writeText(content);
+            return true;
+          } catch (_) {
+            // 若遭權限或 WebView 限制，落入傳統相容備援方案
+          }
+        }
+
+        // 相容備援方案（支援 iOS Safari / 非 HTTPS / 內嵌 WebView）
+        let tempTextarea = null;
+        const prevActive = document.activeElement;
+        try {
+          tempTextarea = document.createElement('textarea');
+          tempTextarea.value = content;
+          tempTextarea.setAttribute('readonly', '');
+          tempTextarea.style.position = 'fixed';
+          tempTextarea.style.top = '0';
+          tempTextarea.style.left = '-9999px';
+          tempTextarea.style.width = '1px';
+          tempTextarea.style.height = '1px';
+          tempTextarea.style.padding = '0';
+          tempTextarea.style.border = '0';
+          tempTextarea.style.opacity = '0';
+          tempTextarea.style.fontSize = '16px';
+          document.body.appendChild(tempTextarea);
+
+          if (typeof tempTextarea.focus === 'function') {
+            tempTextarea.focus({ preventScroll: true });
+          }
+          tempTextarea.select();
+          tempTextarea.setSelectionRange(0, content.length);
+          const ok = document.execCommand('copy');
+          return Boolean(ok);
+        } catch (_) {
+          return false;
+        } finally {
+          if (tempTextarea && tempTextarea.parentNode) {
+            tempTextarea.parentNode.removeChild(tempTextarea);
+          }
+          if (prevActive && typeof prevActive.focus === 'function' && prevActive !== document.body) {
+            try {
+              prevActive.focus({ preventScroll: true });
+            } catch (_) {
+              // 忽略聚焦失敗
+            }
+          }
+        }
+      }
+
+      // ===== Toast 與彈窗控制 =====
+      function hideToast() {
+        if (toastTimer) {
+          window.clearTimeout(toastTimer);
+          toastTimer = null;
+        }
+        toastActionHandler = null;
+        setVisible(document.getElementById('toast-container'), false);
+        setVisible(document.getElementById('toast-action-btn'), false);
+      }
+
+      function showToast(message, options = {}) {
+        const container = document.getElementById('toast-container');
+        const msgEl = document.getElementById('toast-message');
+        const actionBtn = document.getElementById('toast-action-btn');
+        if (!container || !msgEl || !actionBtn) return;
+
+        if (toastTimer) {
+          window.clearTimeout(toastTimer);
+          toastTimer = null;
+        }
+
+        msgEl.textContent = toSafeString(message);
+        if (options.actionLabel && typeof options.onAction === 'function') {
+          actionBtn.textContent = options.actionLabel;
+          toastActionHandler = options.onAction;
+          setVisible(actionBtn, true);
+        } else {
+          toastActionHandler = null;
+          setVisible(actionBtn, false);
+        }
+
+        setVisible(container, true);
+        const duration = typeof options.duration === 'number' ? options.duration : 2400;
+        toastTimer = window.setTimeout(() => {
+          hideToast();
+        }, duration);
+      }
+
+      function syncBodyScrollLock() {
+        const historyOpen = isVisible(document.getElementById('history-modal'));
+        const orderOpen = isVisible(document.getElementById('order-modal'));
+        const topicOpen = isVisible(document.getElementById('topic-modal'));
+        const confirmOpen = isVisible(document.getElementById('confirm-modal'));
+        document.body.style.overflow = historyOpen || orderOpen || topicOpen || confirmOpen ? 'hidden' : '';
+      }
+
+      function openConfirmModal({ title, message, confirmLabel = '確定', confirmTone = 'danger', onConfirm }) {
+        document.getElementById('confirm-modal-title').textContent = toSafeString(title);
+        document.getElementById('confirm-modal-message').textContent = toSafeString(message);
+        const okBtn = document.getElementById('btn-confirm-ok');
+        okBtn.textContent = confirmLabel;
+        okBtn.className = confirmTone === 'primary'
+          ? 'px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-xs font-semibold text-white transition'
+          : 'px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-xs font-semibold text-white transition';
+
+        confirmHandler = typeof onConfirm === 'function' ? onConfirm : null;
+        setVisible(document.getElementById('confirm-modal'), true);
+        syncBodyScrollLock();
+      }
+
+      function closeConfirmModal() {
+        confirmHandler = null;
+        setVisible(document.getElementById('confirm-modal'), false);
+        syncBodyScrollLock();
+      }
+
+      function openHistoryModal() {
+        renderHistoryList();
+        setVisible(document.getElementById('history-modal'), true);
+        syncBodyScrollLock();
+      }
+
+      function closeHistoryModal() {
+        setVisible(document.getElementById('history-modal'), false);
+        syncBodyScrollLock();
+      }
+
+      function openOrderModal() {
+        renderOrderList();
+        setVisible(document.getElementById('order-modal'), true);
+        syncBodyScrollLock();
+      }
+
+      function closeOrderModal() {
+        setVisible(document.getElementById('order-modal'), false);
+        syncBodyScrollLock();
+      }
+
+      function renderTopicPresets() {
+        const grid = document.getElementById('topic-presets-grid');
+        if (!grid) return;
+        grid.innerHTML = TOPIC_TEMPLATES.map((tpl, idx) => `
+          <button
+            type="button"
+            data-preset-idx="${idx}"
+            class="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-emerald-50 hover:border-emerald-300 hover:text-emerald-800 text-[11.5px] font-medium text-slate-700 transition active:scale-95"
+          >
+            <span aria-hidden="true">${escapeHtml(tpl.icon)}</span>
+            <span>${escapeHtml(tpl.title)}</span>
+          </button>
+        `).join('');
+      }
+
+      function renderTopicEmojiGrid() {
+        const grid = document.getElementById('topic-emoji-grid');
+        const iconInput = document.getElementById('input-topic-icon');
+        if (!grid || !iconInput) return;
+        const current = iconInput.value.trim();
+
+        const noneSelected = current === '';
+        const noneBtn = `
+          <button
+            type="button"
+            data-emoji-pick=""
+            aria-label="不使用圖示"
+            class="h-8 rounded-lg border text-[11px] font-semibold flex items-center justify-center transition active:scale-95 ${noneSelected ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-500 border-slate-200 hover:bg-slate-100'}"
+          >無</button>
+        `;
+        const emojiBtns = TOPIC_EMOJI_PRESETS.map((emoji) => {
+          const selected = current === emoji;
+          return `
+            <button
+              type="button"
+              data-emoji-pick="${escapeHtml(emoji)}"
+              aria-label="選擇圖示 ${escapeHtml(emoji)}"
+              class="h-8 rounded-lg border text-base flex items-center justify-center transition active:scale-95 ${selected ? 'bg-indigo-100 border-indigo-500 ring-1 ring-indigo-300' : 'bg-white border-slate-200 hover:bg-slate-50'}"
+            >${escapeHtml(emoji)}</button>
+          `;
+        }).join('');
+        grid.innerHTML = noneBtn + emojiBtns;
+      }
+
+      function syncTopicPositionButtons() {
+        const section = document.getElementById('topic-position-section');
+        if (!section) return;
+        section.querySelectorAll('button[data-topic-position]').forEach((btn) => {
+          const active = btn.dataset.topicPosition === topicModalState.position;
+          btn.className = active
+            ? 'py-2 px-3 rounded-lg border border-indigo-600 bg-indigo-600 text-white text-xs font-semibold transition'
+            : 'py-2 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-semibold transition';
+        });
+      }
+
+      function openAddTopicModal() {
+        topicModalState = { mode: 'add', topicId: null, position: 'end', placeholder: '' };
+        document.getElementById('topic-modal-title').textContent = '新增文字主題';
+        document.getElementById('btn-save-topic-modal').textContent = '新增主題';
+        document.getElementById('input-topic-icon').value = '📢';
+        document.getElementById('input-topic-title').value = '';
+        setVisible(document.getElementById('topic-form-error'), false);
+        setVisible(document.getElementById('topic-presets-section'), true);
+        setVisible(document.getElementById('topic-position-section'), true);
+        renderTopicPresets();
+        renderTopicEmojiGrid();
+        syncTopicPositionButtons();
+        setVisible(document.getElementById('topic-modal'), true);
+        syncBodyScrollLock();
+        window.setTimeout(() => {
+          document.getElementById('input-topic-title').focus();
+        }, 40);
+      }
+
+      function openEditTopicModal(topicId) {
+        const cls = getActiveClass();
+        const topic = (cls.draft.textTopics || []).find((t) => t.id === topicId);
+        if (!topic) return;
+
+        topicModalState = { mode: 'edit', topicId: topic.id, position: 'end', placeholder: topic.placeholder || '' };
+        document.getElementById('topic-modal-title').textContent = '編輯主題';
+        document.getElementById('btn-save-topic-modal').textContent = '儲存變更';
+        document.getElementById('input-topic-icon').value = toSafeString(topic.icon);
+        document.getElementById('input-topic-title').value = toSafeString(topic.title);
+        setVisible(document.getElementById('topic-form-error'), false);
+        setVisible(document.getElementById('topic-presets-section'), false);
+        setVisible(document.getElementById('topic-position-section'), false);
+        renderTopicEmojiGrid();
+        setVisible(document.getElementById('topic-modal'), true);
+        syncBodyScrollLock();
+        window.setTimeout(() => {
+          const input = document.getElementById('input-topic-title');
+          input.focus();
+          input.select();
+        }, 40);
+      }
+
+      function closeTopicModal() {
+        setVisible(document.getElementById('topic-modal'), false);
+        syncBodyScrollLock();
+      }
+
+      // ===== 畫面渲染 =====
+      function renderClassTabs(scrollToActiveTab = false) {
+        const container = document.getElementById('class-tabs-container');
+        if (!container) return;
+        const activeId = getActiveClass().id;
+
+        container.innerHTML = state.classes.map((cls) => {
+          const active = cls.id === activeId;
+          const style = active
+            ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm font-bold'
+            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100 font-semibold';
+          return `
+            <button
+              type="button"
+              role="tab"
+              aria-selected="${active ? 'true' : 'false'}"
+              data-class-id="${escapeHtml(cls.id)}"
+              class="shrink-0 max-w-[160px] px-3 py-1.5 rounded-lg border text-xs truncate transition active:scale-95 ${style}"
+            >${escapeHtml(cls.name || '未命名班級')}</button>
+          `;
+        }).join('');
+
+        if (scrollToActiveTab) {
+          const activeBtn = Array.from(container.querySelectorAll('button[data-class-id]'))
+            .find((btn) => btn.dataset.classId === activeId);
+          if (activeBtn && typeof activeBtn.scrollIntoView === 'function') {
+            activeBtn.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+          }
+        }
+      }
+
+      function renderTutoringSlots() {
+        const container = document.getElementById('footer-tutoring-list');
+        const countEl = document.getElementById('tutoring-slots-count');
+        const cls = getActiveClass();
+        const slots = Array.isArray(cls.footer.tutoringSlots) ? cls.footer.tutoringSlots : [];
+
+        if (countEl) countEl.textContent = String(slots.length);
+        if (!container) return;
+
+        if (slots.length === 0) {
+          container.innerHTML = `
+            <div class="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-3 py-2.5 text-center text-xs text-slate-400">
+              尚未新增輔導時段，點右上角「＋ 新增時段」開始設定
+            </div>
+          `;
+          return;
+        }
+
+        container.innerHTML = slots.map((slot, idx) => {
+          const isCustom = slot.mode === 'custom';
+          const upDisabled = idx === 0 ? 'disabled opacity-35 cursor-not-allowed' : 'hover:bg-slate-100 active:scale-95';
+          const downDisabled = idx === slots.length - 1 ? 'disabled opacity-35 cursor-not-allowed' : 'hover:bg-slate-100 active:scale-95';
+
+          const dayButtons = WEEKDAYS.map((day) => {
+            const selected = !isCustom && slot.day === day;
+            const style = selected
+              ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm font-bold'
+              : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/40';
+            return `
+              <button
+                type="button"
+                data-tutoring-action="day"
+                data-slot-id="${escapeHtml(slot.id)}"
+                data-value="${escapeHtml(day)}"
+                aria-pressed="${selected ? 'true' : 'false'}"
+                class="h-8 rounded-lg border text-[11.5px] flex items-center justify-center transition active:scale-95 ${style}"
+              >${escapeHtml(day)}</button>
+            `;
+          }).join('');
+
+          const customBtnStyle = isCustom
+            ? 'bg-slate-800 text-white border-slate-800 shadow-sm font-bold'
+            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100';
+          const customButton = `
+            <button
+              type="button"
+              data-tutoring-action="custom"
+              data-slot-id="${escapeHtml(slot.id)}"
+              aria-pressed="${isCustom ? 'true' : 'false'}"
+              class="h-8 rounded-lg border text-[11.5px] flex items-center justify-center transition active:scale-95 ${customBtnStyle}"
+            >自訂文字</button>
+          `;
+
+          const hasTime = Boolean(slot.startTime || slot.endTime);
+          const timeWarning = Boolean(slot.startTime && slot.endTime && slot.startTime > slot.endTime);
+
+          const bodyHtml = isCustom ? `
+            <input
+              type="text"
+              data-tutoring-field="customText"
+              data-slot-id="${escapeHtml(slot.id)}"
+              value="${escapeHtml(slot.customText)}"
+              placeholder="例如：段考前兩週加開週六上午"
+              class="w-full rounded-lg border border-slate-200 bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none px-2.5 py-2 text-sm text-slate-800 placeholder:text-slate-400 transition"
+            />
+          ` : `
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[11px] font-medium text-slate-500">時間（幾點到幾點）</span>
+                <button
+                  type="button"
+                  data-tutoring-action="clear-time"
+                  data-clear-time-btn="${escapeHtml(slot.id)}"
+                  data-slot-id="${escapeHtml(slot.id)}"
+                  class="text-[11px] font-medium text-slate-400 hover:text-rose-600 transition ${hasTime ? '' : 'hidden app-hidden'}"
+                >清除時間</button>
+              </div>
+              <div class="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5">
+                <input
+                  type="time"
+                  data-tutoring-field="startTime"
+                  data-slot-id="${escapeHtml(slot.id)}"
+                  value="${escapeHtml(slot.startTime)}"
+                  aria-label="開始時間"
+                  class="min-w-0 rounded-lg border border-slate-200 bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none px-2 py-1.5 text-sm text-slate-800 transition"
+                />
+                <span class="text-xs text-slate-400 shrink-0">～</span>
+                <input
+                  type="time"
+                  data-tutoring-field="endTime"
+                  data-slot-id="${escapeHtml(slot.id)}"
+                  value="${escapeHtml(slot.endTime)}"
+                  aria-label="結束時間"
+                  class="min-w-0 rounded-lg border border-slate-200 bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none px-2 py-1.5 text-sm text-slate-800 transition"
+                />
+              </div>
+              <p
+                data-time-warning="${escapeHtml(slot.id)}"
+                class="text-[11px] font-medium text-amber-700 ${timeWarning ? '' : 'hidden app-hidden'}"
+              >提醒：結束時間早於開始時間，請確認是否為跨日或誤填。</p>
+            </div>
+
+            <div class="space-y-1">
+              <span class="block text-[11px] font-medium text-slate-500">地點（選填）</span>
+              <input
+                type="text"
+                data-tutoring-field="location"
+                data-slot-id="${escapeHtml(slot.id)}"
+                value="${escapeHtml(slot.location)}"
+                placeholder="例如：二樓輔導室"
+                class="w-full rounded-lg border border-slate-200 bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none px-2.5 py-1.5 text-sm text-slate-800 placeholder:text-slate-400 transition"
+              />
+            </div>
+          `;
+
+          return `
+            <div class="rounded-xl border border-slate-200 bg-slate-50/55 p-2.5 space-y-2" data-slot-card-id="${escapeHtml(slot.id)}">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[11.5px] font-bold text-slate-700">時段 ${idx + 1}</span>
+                <div class="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    data-tutoring-action="up"
+                    data-slot-id="${escapeHtml(slot.id)}"
+                    aria-label="上移時段"
+                    title="上移"
+                    class="w-7 h-7 rounded-lg border border-slate-200 bg-white text-slate-600 flex items-center justify-center text-xs transition ${upDisabled}"
+                  >▲</button>
+                  <button
+                    type="button"
+                    data-tutoring-action="down"
+                    data-slot-id="${escapeHtml(slot.id)}"
+                    aria-label="下移時段"
+                    title="下移"
+                    class="w-7 h-7 rounded-lg border border-slate-200 bg-white text-slate-600 flex items-center justify-center text-xs transition ${downDisabled}"
+                  >▼</button>
+                  <button
+                    type="button"
+                    data-tutoring-action="delete"
+                    data-slot-id="${escapeHtml(slot.id)}"
+                    aria-label="刪除時段"
+                    title="刪除"
+                    class="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 hover:text-rose-600 text-slate-400 flex items-center justify-center text-sm font-medium transition active:scale-95"
+                  >×</button>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-4 gap-1.5">
+                ${dayButtons}
+                ${customButton}
+              </div>
+
+              ${bodyHtml}
+            </div>
+          `;
+        }).join('');
+      }
+
+      function updateFooterSummary() {
+        const el = document.getElementById('footer-summary-text');
+        if (!el) return;
+        const cls = getActiveClass();
+        const footer = cls.footer || createEmptyFooter();
+        const parts = [];
+
+        const slotLines = (Array.isArray(footer.tutoringSlots) ? footer.tutoringSlots : [])
+          .map(formatTutoringSlotLine)
+          .filter(Boolean);
+        if (slotLines.length === 1) {
+          parts.push(`輔導：${slotLines[0]}`);
+        } else if (slotLines.length > 1) {
+          parts.push(`輔導：${slotLines.length} 個時段`);
+        }
+        if (toSafeString(footer.phone).trim()) {
+          parts.push(`電話：${toSafeString(footer.phone).trim()}`);
+        }
+        if (toSafeString(footer.subjectTeacher).trim()) {
+          parts.push(`任課：${toSafeString(footer.subjectTeacher).trim()}`);
+        }
+        if (toSafeString(footer.homeroomTeacher).trim()) {
+          parts.push(`班導：${toSafeString(footer.homeroomTeacher).trim()}`);
+        }
+
+        el.textContent = parts.length > 0
+          ? `${cls.name} ｜ ${parts.join(' · ')}`
+          : `${cls.name} ｜ 點擊展開設定（輔導時段、電話、師資）`;
+      }
+
+      function updatePreview({ resetManual = false, fromFormEdit = false } = {}) {
+        const cls = getActiveClass();
+        const previewEl = document.getElementById('preview-textarea');
+        const badgeEl = document.getElementById('preview-sync-badge');
+        const resyncBtn = document.getElementById('btn-resync-preview');
+        const charCountEl = document.getElementById('preview-char-count');
+        if (!previewEl) return;
+
+        if (resetManual && cls.draft.isPreviewEdited) {
+          cls.draft.isPreviewEdited = false;
+          cls.draft.previewManualText = '';
+          saveState();
+          if (fromFormEdit && Date.now() - lastAutoSyncToastAt > 3500) {
+            lastAutoSyncToastAt = Date.now();
+            showToast('已依上方最新修改同步更新預覽');
+          }
+        }
+
+        const isManual = Boolean(cls.draft.isPreviewEdited);
+        const text = isManual
+          ? toSafeString(cls.draft.previewManualText)
+          : buildNotificationText(cls);
+
+        if (previewEl.value !== text) {
+          previewEl.value = text;
+        }
+
+        if (badgeEl) {
+          badgeEl.textContent = isManual ? '已手動微調' : '即時同步';
+          badgeEl.className = isManual
+            ? 'text-[10.5px] font-semibold px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200'
+            : 'text-[10.5px] font-semibold px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200';
+        }
+        setVisible(resyncBtn, isManual);
+        if (charCountEl) {
+          charCountEl.textContent = `${text.length} 字`;
+        }
+
+        autoResize(previewEl);
+      }
+
+      function renderHistoryList() {
+        const cls = getActiveClass();
+        const titleEl = document.getElementById('history-modal-title');
+        const container = document.getElementById('history-list-container');
+        if (titleEl) {
+          titleEl.textContent = `「${cls.name}」歷史紀錄`;
+        }
+        if (!container) return;
+
+        const records = Array.isArray(cls.records) ? cls.records : [];
+        if (records.length === 0) {
+          container.innerHTML = `
+            <div class="rounded-xl border border-dashed border-slate-200 bg-white px-4 py-8 text-center space-y-1">
+              <p class="text-sm font-semibold text-slate-500">目前還沒有儲存的紀錄</p>
+              <p class="text-xs text-slate-400">發送完通知後，按「💾 存成紀錄」，下週就能一鍵叫出來改頁數</p>
+            </div>
+          `;
+          return;
+        }
+
+        container.innerHTML = records.map((rec) => {
+          const canLoad = Boolean(rec.draftSnapshot);
+          const manualBadge = rec.wasManualEdited
+            ? '<span class="shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">含手動微調</span>'
+            : '';
+          return `
+            <article class="rounded-xl border border-slate-200 bg-white p-3 shadow-sm space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5 min-w-0">
+                  <span class="text-[11.5px] font-bold text-slate-700 tabular-nums truncate">${escapeHtml(formatDateTime(rec.createdAt))}</span>
+                  ${manualBadge}
+                </div>
+                <button
+                  type="button"
+                  data-record-action="delete"
+                  data-record-id="${escapeHtml(rec.id)}"
+                  class="shrink-0 text-[11px] font-medium text-slate-400 hover:text-rose-600 transition"
+                >刪除</button>
+              </div>
+              <pre class="whitespace-pre-wrap break-words font-sans text-xs leading-relaxed text-slate-700 bg-slate-50 border border-slate-100 rounded-lg p-2.5 max-h-40 overflow-y-auto">${escapeHtml(rec.text)}</pre>
+              <div class="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  data-record-action="load"
+                  data-record-id="${escapeHtml(rec.id)}"
+                  ${canLoad ? '' : 'disabled'}
+                  class="py-1.5 px-2.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 disabled:opacity-40 disabled:cursor-not-allowed text-xs font-semibold text-indigo-700 transition active:scale-[0.98]"
+                >↩ 叫出改頁數</button>
+                <button
+                  type="button"
+                  data-record-action="copy"
+                  data-record-id="${escapeHtml(rec.id)}"
+                  class="py-1.5 px-2.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-xs font-semibold text-emerald-700 transition active:scale-[0.98]"
+                >📄 複製文字</button>
+              </div>
+            </article>
+          `;
+        }).join('');
+      }
+
+      function renderTopBadges() {
+        const cls = getActiveClass();
+        const count = Array.isArray(cls.records) ? cls.records.length : 0;
+        const badge = document.getElementById('history-count-badge');
+        if (badge) badge.textContent = String(count);
+
+        const delClassBtn = document.getElementById('btn-delete-class');
+        if (delClassBtn) {
+          delClassBtn.disabled = state.classes.length <= 1;
+        }
+      }
+
+      function renderItemCard(sectionKey, item, index, total) {
+        const isCustom = item.type === '自訂文字';
+
+        const typeButtons = ITEM_TYPES.map((type) => {
+          const selected = item.type === type;
+          const style = selected
+            ? 'bg-slate-800 text-white border-slate-800 shadow-sm font-semibold'
+            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100';
+          return `
+            <button
+              type="button"
+              data-action="set-type"
+              data-section="${escapeHtml(sectionKey)}"
+              data-item-id="${escapeHtml(item.id)}"
+              data-value="${escapeHtml(type)}"
+              class="px-2 py-1 rounded-lg border text-[11.5px] transition active:scale-95 ${style}"
+            >${escapeHtml(type)}</button>
+          `;
+        }).join('');
+
+        const volumeButtons = VOLUMES.map((vol) => {
+          const selected = item.volume === vol;
+          const style = selected
+            ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm font-bold'
+            : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/40';
+          return `
+            <button
+              type="button"
+              data-action="toggle-volume"
+              data-section="${escapeHtml(sectionKey)}"
+              data-item-id="${escapeHtml(item.id)}"
+              data-value="${escapeHtml(vol)}"
+              aria-pressed="${selected ? 'true' : 'false'}"
+              class="flex-1 h-8 rounded-lg border text-sm flex items-center justify-center transition active:scale-95 ${style}"
+            >${escapeHtml(vol)}</button>
+          `;
+        }).join('');
+
+        const quickNoteButtons = QUICK_NOTES.map((label) => `
+          <button
+            type="button"
+            data-action="quick-note"
+            data-section="${escapeHtml(sectionKey)}"
+            data-item-id="${escapeHtml(item.id)}"
+            data-value="${escapeHtml(label)}"
+            class="px-2 py-0.5 rounded-md border border-slate-200 bg-white hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-700 text-[11px] font-medium text-slate-600 transition active:scale-95"
+          >+${escapeHtml(label)}</button>
+        `).join('');
+
+        const upDisabled = index === 0 ? 'disabled opacity-35 cursor-not-allowed' : 'hover:bg-slate-100 active:scale-95';
+        const downDisabled = index === total - 1 ? 'disabled opacity-35 cursor-not-allowed' : 'hover:bg-slate-100 active:scale-95';
+
+        const range2Html = item.showRange2 ? `
+          <div class="flex items-center gap-1.5">
+            <span class="text-[11px] font-medium text-slate-400 w-9 shrink-0">第2段</span>
+            <input
+              type="text"
+              inputmode="text"
+              data-field="p2Start"
+              data-section="${escapeHtml(sectionKey)}"
+              data-item-id="${escapeHtml(item.id)}"
+              value="${escapeHtml(item.p2Start)}"
+              placeholder="起頁"
+              class="flex-1 min-w-0 rounded-lg border border-slate-200 bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none px-2 py-1.5 text-sm text-center text-slate-800 placeholder:text-slate-400 transition"
+            />
+            <span class="text-xs text-slate-400 shrink-0">～</span>
+            <input
+              type="text"
+              inputmode="text"
+              data-field="p2End"
+              data-section="${escapeHtml(sectionKey)}"
+              data-item-id="${escapeHtml(item.id)}"
+              value="${escapeHtml(item.p2End)}"
+              placeholder="迄頁"
+              class="flex-1 min-w-0 rounded-lg border border-slate-200 bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none px-2 py-1.5 text-sm text-center text-slate-800 placeholder:text-slate-400 transition"
+            />
+            <button
+              type="button"
+              data-action="toggle-range2"
+              data-section="${escapeHtml(sectionKey)}"
+              data-item-id="${escapeHtml(item.id)}"
+              title="移除第2段頁數"
+              class="shrink-0 w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 hover:text-rose-600 text-slate-400 text-xs flex items-center justify-center transition active:scale-95"
+            >×</button>
+          </div>
+        ` : '';
+
+        const bodyHtml = isCustom ? `
+          <input
+            type="text"
+            data-field="customText"
+            data-section="${escapeHtml(sectionKey)}"
+            data-item-id="${escapeHtml(item.id)}"
+            value="${escapeHtml(item.customText)}"
+            placeholder="例如：檢討上週考卷、考 2-1～2-2"
+            class="w-full rounded-lg border border-slate-200 bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none px-2.5 py-2 text-sm text-slate-800 placeholder:text-slate-400 transition"
+          />
+        ` : `
+          <!-- 冊別選擇 -->
+          <div class="flex items-center gap-1.5">
+            <span class="text-[11px] font-medium text-slate-400 w-9 shrink-0">冊別</span>
+            <div class="flex-1 min-w-0 flex items-center gap-1.5">
+              ${volumeButtons}
+            </div>
+          </div>
+
+          <!-- 頁數第1段 -->
+          <div class="flex items-center gap-1.5">
+            <span class="text-[11px] font-medium text-slate-400 w-9 shrink-0">頁數</span>
+            <input
+              type="text"
+              inputmode="text"
+              data-field="p1Start"
+              data-section="${escapeHtml(sectionKey)}"
+              data-item-id="${escapeHtml(item.id)}"
+              value="${escapeHtml(item.p1Start)}"
+              placeholder="起頁"
+              class="flex-1 min-w-0 rounded-lg border border-slate-200 bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none px-2 py-1.5 text-sm text-center text-slate-800 placeholder:text-slate-400 transition"
+            />
+            <span class="text-xs text-slate-400 shrink-0">～</span>
+            <input
+              type="text"
+              inputmode="text"
+              data-field="p1End"
+              data-section="${escapeHtml(sectionKey)}"
+              data-item-id="${escapeHtml(item.id)}"
+              value="${escapeHtml(item.p1End)}"
+              placeholder="迄頁"
+              class="flex-1 min-w-0 rounded-lg border border-slate-200 bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none px-2 py-1.5 text-sm text-center text-slate-800 placeholder:text-slate-400 transition"
+            />
+            ${item.showRange2 ? '<span class="w-7 shrink-0" aria-hidden="true"></span>' : `
+              <button
+                type="button"
+                data-action="toggle-range2"
+                data-section="${escapeHtml(sectionKey)}"
+                data-item-id="${escapeHtml(item.id)}"
+                class="shrink-0 h-8 px-1.5 rounded-lg border border-dashed border-indigo-300 bg-indigo-50/50 hover:bg-indigo-100 text-[10.5px] font-semibold text-indigo-700 whitespace-nowrap transition active:scale-95"
+              >+第2段</button>
+            `}
+          </div>
+
+          ${range2Html}
+
+          <!-- 備註 + 快填 -->
+          <div class="space-y-1.5">
+            <div class="flex items-center gap-1.5">
+              <span class="text-[11px] font-medium text-slate-400 w-9 shrink-0">備註</span>
+              <input
+                type="text"
+                data-field="note"
+                data-section="${escapeHtml(sectionKey)}"
+                data-item-id="${escapeHtml(item.id)}"
+                value="${escapeHtml(item.note)}"
+                placeholder="例如：老師講解7"
+                class="flex-1 min-w-0 rounded-lg border border-slate-200 bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none px-2.5 py-1.5 text-sm text-slate-800 placeholder:text-slate-400 transition"
+              />
+            </div>
+            <div class="flex items-center gap-1.5 pl-[42px] flex-wrap">
+              <span class="text-[10.5px] text-slate-400">快填：</span>
+              ${quickNoteButtons}
+            </div>
+          </div>
+        `;
+
+        return `
+          <div class="rounded-xl border border-slate-200 bg-slate-50/55 p-2.5 space-y-2" data-card-id="${escapeHtml(item.id)}">
+            <!-- 頂列：編號、排序、刪除 -->
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5 min-w-0 flex-wrap">
+                <span class="text-sm select-none shrink-0" aria-hidden="true">${getNumberBadge(index)}</span>
+                <div class="flex items-center gap-1 flex-wrap">${typeButtons}</div>
+              </div>
+              <div class="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  data-action="move-up"
+                  data-section="${escapeHtml(sectionKey)}"
+                  data-item-id="${escapeHtml(item.id)}"
+                  aria-label="上移"
+                  title="上移"
+                  class="w-7 h-7 rounded-lg border border-slate-200 bg-white text-slate-600 flex items-center justify-center text-xs transition ${upDisabled}"
+                >▲</button>
+                <button
+                  type="button"
+                  data-action="move-down"
+                  data-section="${escapeHtml(sectionKey)}"
+                  data-item-id="${escapeHtml(item.id)}"
+                  aria-label="下移"
+                  title="下移"
+                  class="w-7 h-7 rounded-lg border border-slate-200 bg-white text-slate-600 flex items-center justify-center text-xs transition ${downDisabled}"
+                >▼</button>
+                <button
+                  type="button"
+                  data-action="delete"
+                  data-section="${escapeHtml(sectionKey)}"
+                  data-item-id="${escapeHtml(item.id)}"
+                  aria-label="刪除"
+                  title="刪除"
+                  class="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 hover:text-rose-600 text-slate-400 flex items-center justify-center text-sm font-medium transition active:scale-95"
+                >×</button>
+              </div>
+            </div>
+
+            ${bodyHtml}
+          </div>
+        `;
+      }
+
+      function renderSection(sectionKey) {
+        const cls = getActiveClass();
+        const list = Array.isArray(cls.draft[sectionKey]) ? cls.draft[sectionKey] : [];
+        const container = document.getElementById(`list-${sectionKey}`);
+        const countEl = document.getElementById(`count-${sectionKey}`);
+
+        if (countEl) countEl.textContent = String(list.length);
+        if (!container) return;
+
+        if (list.length === 0) {
+          container.innerHTML = `
+            <div class="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-3 py-3 text-center text-xs text-slate-400">
+              尚未新增項目，點右上角「＋ 新增」開始填寫
+            </div>
+          `;
+          return;
+        }
+
+        container.innerHTML = list.map((item, idx) => renderItemCard(sectionKey, item, idx, list.length)).join('');
+      }
+
+      function renderTextTopicCard(topic, index, total) {
+        const upDisabled = index === 0 ? 'disabled opacity-35 cursor-not-allowed' : 'hover:bg-slate-100 active:scale-95';
+        const downDisabled = index === total - 1 ? 'disabled opacity-35 cursor-not-allowed' : 'hover:bg-slate-100 active:scale-95';
+        const iconHtml = topic.icon ? `<span class="shrink-0 leading-none" aria-hidden="true">${escapeHtml(topic.icon)}</span>` : '';
+        const flashClass = lastMovedSectionId === topic.id ? 'section-flash' : '';
+
+        return `
+          <section
+            data-section-card="${escapeHtml(topic.id)}"
+            class="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm ${flashClass}"
+          >
+            <div class="flex items-center justify-between gap-2 mb-1.5">
+              <div class="flex items-center gap-1.5 min-w-0">
+                ${iconHtml}
+                <label for="topic-input-${escapeHtml(topic.id)}" class="text-[13.5px] font-bold text-slate-800 truncate">${escapeHtml(topic.title)}</label>
+              </div>
+              <div class="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  data-sec-action="edit-topic"
+                  data-section-id="${escapeHtml(topic.id)}"
+                  aria-label="修改主題名稱與圖示"
+                  title="修改名稱與圖示"
+                  class="w-7 h-7 rounded-lg border border-slate-200 bg-slate-50 hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-700 text-slate-600 flex items-center justify-center text-xs transition active:scale-95"
+                >✏️</button>
+                <button
+                  type="button"
+                  data-sec-action="move-sec-up"
+                  data-section-id="${escapeHtml(topic.id)}"
+                  aria-label="主題上移"
+                  title="主題上移"
+                  class="w-7 h-7 rounded-lg border border-slate-200 bg-white text-slate-600 flex items-center justify-center text-xs transition ${upDisabled}"
+                >▲</button>
+                <button
+                  type="button"
+                  data-sec-action="move-sec-down"
+                  data-section-id="${escapeHtml(topic.id)}"
+                  aria-label="主題下移"
+                  title="主題下移"
+                  class="w-7 h-7 rounded-lg border border-slate-200 bg-white text-slate-600 flex items-center justify-center text-xs transition ${downDisabled}"
+                >▼</button>
+                <button
+                  type="button"
+                  data-sec-action="delete-topic"
+                  data-section-id="${escapeHtml(topic.id)}"
+                  aria-label="刪除此主題"
+                  title="刪除此主題"
+                  class="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 hover:text-rose-600 text-slate-400 flex items-center justify-center text-sm font-medium transition active:scale-95"
+                >×</button>
+              </div>
+            </div>
+            <textarea
+              id="topic-input-${escapeHtml(topic.id)}"
+              rows="2"
+              data-auto-resize="true"
+              data-min-height="58"
+              data-topic-content-id="${escapeHtml(topic.id)}"
+              placeholder="${escapeHtml(topic.placeholder || '輸入內容……（留白則不顯示）')}"
+              class="w-full min-h-[58px] rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 outline-none px-3 py-2 text-sm leading-relaxed text-slate-800 placeholder:text-slate-400 transition"
+            ></textarea>
+          </section>
+        `;
+      }
+
+      function renderListSectionCard(sectionKey, index, total) {
+        const meta = LIST_SECTION_META[sectionKey];
+        const cls = getActiveClass();
+        const list = Array.isArray(cls.draft[sectionKey]) ? cls.draft[sectionKey] : [];
+        const upDisabled = index === 0 ? 'disabled opacity-35 cursor-not-allowed' : 'hover:bg-slate-100 active:scale-95';
+        const downDisabled = index === total - 1 ? 'disabled opacity-35 cursor-not-allowed' : 'hover:bg-slate-100 active:scale-95';
+        const flashClass = lastMovedSectionId === sectionKey ? 'section-flash' : '';
+        const listInnerHtml = list.length === 0
+          ? `<div class="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-3 py-3 text-center text-xs text-slate-400">尚未新增項目，點右上角「＋ 新增」開始填寫</div>`
+          : list.map((item, idx) => renderItemCard(sectionKey, item, idx, list.length)).join('');
+
+        return `
+          <section
+            data-section-card="${escapeHtml(sectionKey)}"
+            class="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm ${flashClass}"
+          >
+            <div class="flex items-center justify-between gap-2 mb-2.5">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span aria-hidden="true">${escapeHtml(meta.icon)}</span>
+                <h2 class="text-[13.5px] font-bold text-slate-800 truncate">${escapeHtml(meta.title)}</h2>
+                <span id="count-${escapeHtml(sectionKey)}" class="text-[11px] font-semibold px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500 shrink-0">${list.length}</span>
+              </div>
+              <div class="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  data-add-section="${escapeHtml(sectionKey)}"
+                  class="inline-flex items-center gap-0.5 px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 active:scale-[0.98] text-[11.5px] font-semibold text-indigo-700 border border-indigo-200/70 whitespace-nowrap transition"
+                >＋ 新增</button>
+                <button
+                  type="button"
+                  data-sec-action="move-sec-up"
+                  data-section-id="${escapeHtml(sectionKey)}"
+                  aria-label="主題上移"
+                  title="主題上移"
+                  class="w-7 h-7 rounded-lg border border-slate-200 bg-white text-slate-600 flex items-center justify-center text-xs transition ${upDisabled}"
+                >▲</button>
+                <button
+                  type="button"
+                  data-sec-action="move-sec-down"
+                  data-section-id="${escapeHtml(sectionKey)}"
+                  aria-label="主題下移"
+                  title="主題下移"
+                  class="w-7 h-7 rounded-lg border border-slate-200 bg-white text-slate-600 flex items-center justify-center text-xs transition ${downDisabled}"
+                >▼</button>
+              </div>
+            </div>
+            <div id="list-${escapeHtml(sectionKey)}" class="space-y-2.5">${listInnerHtml}</div>
+          </section>
+        `;
+      }
+
+      function renderSectionsContainer() {
+        const container = document.getElementById('sections-container');
+        if (!container) return;
+        const cls = getActiveClass();
+        const textTopics = Array.isArray(cls.draft.textTopics) ? cls.draft.textTopics : [];
+        const topicMap = new Map(textTopics.map((t) => [t.id, t]));
+        const order = normalizeSectionOrder(cls.draft.sectionOrder, textTopics);
+        cls.draft.sectionOrder = order;
+
+        container.innerHTML = order.map((secId, idx) => {
+          if (LIST_SECTION_META[secId]) {
+            return renderListSectionCard(secId, idx, order.length);
+          }
+          const topic = topicMap.get(secId);
+          return topic ? renderTextTopicCard(topic, idx, order.length) : '';
+        }).join('');
+
+        // 直接寫入 value，避免開頭換行字元在 HTML 解析時被忽略
+        container.querySelectorAll('textarea[data-topic-content-id]').forEach((el) => {
+          const topic = topicMap.get(el.dataset.topicContentId);
+          if (topic) el.value = toSafeString(topic.content);
+        });
+
+        lastMovedSectionId = null;
+        scheduleAutoResizeAll();
+      }
+
+      function renderAllSections() {
+        renderSectionsContainer();
+      }
+
+      function renderOrderList() {
+        const container = document.getElementById('order-list-container');
+        if (!container) return;
+        const cls = getActiveClass();
+        const textTopics = Array.isArray(cls.draft.textTopics) ? cls.draft.textTopics : [];
+        const topicMap = new Map(textTopics.map((t) => [t.id, t]));
+        const order = normalizeSectionOrder(cls.draft.sectionOrder, textTopics);
+        cls.draft.sectionOrder = order;
+
+        container.innerHTML = order.map((secId, idx) => {
+          const isList = Boolean(LIST_SECTION_META[secId]);
+          const meta = isList ? LIST_SECTION_META[secId] : topicMap.get(secId);
+          if (!meta) return '';
+          const typeLabel = isList ? '清單' : '文字';
+          const typeBadgeClass = isList
+            ? 'bg-indigo-50 text-indigo-700 border-indigo-200/80'
+            : 'bg-emerald-50 text-emerald-700 border-emerald-200/80';
+          const upDisabled = idx === 0 ? 'disabled opacity-35 cursor-not-allowed' : 'hover:bg-slate-100 active:scale-95';
+          const downDisabled = idx === order.length - 1 ? 'disabled opacity-35 cursor-not-allowed' : 'hover:bg-slate-100 active:scale-95';
+          const editBtn = isList ? '' : `
+            <button
+              type="button"
+              data-order-action="edit"
+              data-section-id="${escapeHtml(secId)}"
+              aria-label="編輯主題"
+              title="編輯主題"
+              class="w-7 h-7 rounded-lg border border-slate-200 bg-slate-50 hover:bg-indigo-50 hover:border-indigo-200 text-slate-600 flex items-center justify-center text-xs transition active:scale-95"
+            >✏️</button>
+          `;
+          return `
+            <div class="rounded-xl border border-slate-200 bg-white px-3 py-2 flex items-center justify-between gap-2 shadow-sm">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="w-5 h-5 rounded-full bg-slate-100 text-slate-600 text-[11px] font-bold flex items-center justify-center shrink-0 tabular-nums">${idx + 1}</span>
+                <span class="shrink-0 leading-none" aria-hidden="true">${escapeHtml(meta.icon)}</span>
+                <span class="text-xs font-bold text-slate-800 truncate">${escapeHtml(meta.title)}</span>
+                <span class="shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded border ${typeBadgeClass}">${typeLabel}</span>
+              </div>
+              <div class="flex items-center gap-1 shrink-0">
+                ${editBtn}
+                <button
+                  type="button"
+                  data-order-action="up"
+                  data-section-id="${escapeHtml(secId)}"
+                  aria-label="上移"
+                  class="w-7 h-7 rounded-lg border border-slate-200 bg-white text-slate-600 flex items-center justify-center text-xs transition ${upDisabled}"
+                >▲</button>
+                <button
+                  type="button"
+                  data-order-action="down"
+                  data-section-id="${escapeHtml(secId)}"
+                  aria-label="下移"
+                  class="w-7 h-7 rounded-lg border border-slate-200 bg-white text-slate-600 flex items-center justify-center text-xs transition ${downDisabled}"
+                >▼</button>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      function renderActiveClassView({ scrollToActiveTab = false } = {}) {
+        const cls = getActiveClass();
+        renderClassTabs(scrollToActiveTab);
+        renderTopBadges();
+
+        renderAllSections();
+
+        document.getElementById('input-class-name').value = cls.name || '';
+        renderTutoringSlots();
+        document.getElementById('input-phone').value = cls.footer.phone || '';
+        document.getElementById('input-subject-teacher').value = cls.footer.subjectTeacher || '';
+        document.getElementById('input-homeroom-teacher').value = cls.footer.homeroomTeacher || '';
+
+        updateFooterSummary();
+        updatePreview();
+        scheduleAutoResizeAll();
+      }
+
+      // ===== 互動處理函式 =====
+      function switchClass(classId) {
+        if (!classId || classId === state.activeClassId) return;
+        const exists = state.classes.some((c) => c.id === classId);
+        if (!exists) return;
+        state.activeClassId = classId;
+        saveState();
+        renderActiveClassView({ scrollToActiveTab: true });
+      }
+
+      function addNewClass() {
+        const nextNum = state.classes.length + 1;
+        const newClass = createEmptyClass(`班級 ${nextNum}`, false);
+        state.classes.push(newClass);
+        state.activeClassId = newClass.id;
+        saveState();
+        renderActiveClassView({ scrollToActiveTab: true });
+        showToast(`已新增「${newClass.name}」，可至下方設定區修改班名`);
+      }
+
+      function deleteCurrentClass() {
+        if (state.classes.length <= 1) {
+          showToast('至少需要保留一個班級');
+          return;
+        }
+        const cls = getActiveClass();
+        const idx = state.classes.findIndex((c) => c.id === cls.id);
+        if (idx === -1) return;
+
+        openConfirmModal({
+          title: `刪除「${cls.name}」？`,
+          message: '此動作會一併移除該班的草稿、固定尾段設定與歷史紀錄。刪除後幾秒內仍可按「復原」。',
+          confirmLabel: '確定刪除',
+          confirmTone: 'danger',
+          onConfirm: () => {
+            const removed = deepClone(cls);
+            const prevActiveId = state.activeClassId;
+            state.classes.splice(idx, 1);
+            const nextIdx = Math.min(idx, state.classes.length - 1);
+            state.activeClassId = state.classes[nextIdx].id;
+            saveState();
+            renderActiveClassView({ scrollToActiveTab: true });
+
+            let undone = false;
+            showToast(`已刪除「${removed.name}」`, {
+              duration: 5000,
+              actionLabel: '復原',
+              onAction: () => {
+                if (undone) return;
+                undone = true;
+                if (!state.classes.some((c) => c.id === removed.id)) {
+                  state.classes.splice(Math.min(idx, state.classes.length), 0, removed);
+                }
+                state.activeClassId = prevActiveId;
+                saveState();
+                renderActiveClassView({ scrollToActiveTab: true });
+                showToast(`已復原「${removed.name}」`);
+              }
+            });
+          }
+        });
+      }
+
+      function saveCurrentRecord() {
+        const cls = getActiveClass();
+        const previewEl = document.getElementById('preview-textarea');
+        const text = toSafeString(previewEl && previewEl.value).trim();
+        if (!text) {
+          showToast('目前預覽文字是空的，無法存成紀錄');
+          return;
+        }
+
+        const snapshot = deepClone(cls.draft);
+        snapshot.isPreviewEdited = false;
+        snapshot.previewManualText = '';
+
+        const record = {
+          id: uid('rec'),
+          createdAt: new Date().toISOString(),
+          text,
+          wasManualEdited: Boolean(cls.draft.isPreviewEdited),
+          draftSnapshot: snapshot
+        };
+
+        if (!Array.isArray(cls.records)) cls.records = [];
+        cls.records.unshift(record);
+        if (cls.records.length > MAX_RECORDS_PER_CLASS) {
+          cls.records.length = MAX_RECORDS_PER_CLASS;
+        }
+
+        saveState();
+        renderTopBadges();
+        showToast('已存成紀錄！下週點右上角「紀錄」就能叫出來改頁數');
+      }
+
+      function clearCurrentDraft() {
+        const cls = getActiveClass();
+        openConfirmModal({
+          title: `清空「${cls.name}」草稿？`,
+          message: '只會清空各主題裡的文字與項目內容；自訂主題、排序、固定尾段與已存紀錄都會保留。',
+          confirmLabel: '清空草稿',
+          confirmTone: 'danger',
+          onConfirm: () => {
+            const targetClassId = cls.id;
+            const prevDraft = deepClone(cls.draft);
+            const clearedTopics = (Array.isArray(cls.draft.textTopics) ? cls.draft.textTopics : []).map((t) => ({
+              ...deepClone(t),
+              content: ''
+            }));
+            const preservedOrder = normalizeSectionOrder(cls.draft.sectionOrder, clearedTopics);
+            cls.draft = {
+              textTopics: clearedTopics,
+              progress: [],
+              homework: [],
+              tutoring: [],
+              sectionOrder: preservedOrder,
+              isPreviewEdited: false,
+              previewManualText: ''
+            };
+            saveState();
+            renderActiveClassView();
+
+            let undone = false;
+            showToast('已清空本班草稿', {
+              duration: 5000,
+              actionLabel: '復原',
+              onAction: () => {
+                if (undone) return;
+                undone = true;
+                const restoreClass = state.classes.find((c) => c.id === targetClassId);
+                if (!restoreClass) return;
+                restoreClass.draft = prevDraft;
+                saveState();
+                if (getActiveClass().id === targetClassId) {
+                  renderActiveClassView();
+                }
+                showToast('已復原剛才清空的草稿');
+              }
+            });
+          }
+        });
+      }
+
+      function handleSectionInput(e) {
+        const input = e.target;
+        const section = input.dataset && input.dataset.section;
+        const itemId = input.dataset && input.dataset.itemId;
+        const field = input.dataset && input.dataset.field;
+        if (!section || !itemId || !field || !SECTIONS.includes(section)) return;
+
+        const cls = getActiveClass();
+        const item = (cls.draft[section] || []).find((x) => x.id === itemId);
+        if (!item) return;
+
+        item[field] = input.value;
+        saveState();
+        updatePreview({ resetManual: true, fromFormEdit: true });
+      }
+
+      function handleSectionClick(e) {
+        const btn = e.target.closest('button[data-action]');
+        if (!btn) return;
+
+        const action = btn.dataset.action;
+        const section = btn.dataset.section;
+        const itemId = btn.dataset.itemId;
+        if (!action || !section || !itemId || !SECTIONS.includes(section)) return;
+
+        const cls = getActiveClass();
+        const arr = cls.draft[section];
+        if (!Array.isArray(arr)) return;
+        const idx = arr.findIndex((x) => x.id === itemId);
+        if (idx === -1) return;
+        const item = arr[idx];
+
+        if (action === 'set-type') {
+          const nextType = btn.dataset.value;
+          if (!ITEM_TYPES.includes(nextType) || item.type === nextType) return;
+          item.type = nextType;
+          saveState();
+          renderSection(section);
+          updatePreview({ resetManual: true, fromFormEdit: true });
+        } else if (action === 'toggle-volume') {
+          const vol = btn.dataset.value;
+          if (!VOLUMES.includes(vol)) return;
+          item.volume = item.volume === vol ? '' : vol;
+          saveState();
+          renderSection(section);
+          updatePreview({ resetManual: true, fromFormEdit: true });
+        } else if (action === 'toggle-range2') {
+          item.showRange2 = !item.showRange2;
+          if (!item.showRange2) {
+            item.p2Start = '';
+            item.p2End = '';
+          }
+          saveState();
+          renderSection(section);
+          updatePreview({ resetManual: true, fromFormEdit: true });
+          if (item.showRange2) {
+            const p2Input = Array.from(document.querySelectorAll('input[data-field="p2Start"]'))
+              .find((el) => el.dataset.section === section && el.dataset.itemId === itemId);
+            if (p2Input) p2Input.focus();
+          }
+        } else if (action === 'quick-note') {
+          const label = toSafeString(btn.dataset.value).trim();
+          if (!label) return;
+          const current = toSafeString(item.note).trim();
+          if (!current) {
+            item.note = label;
+          } else if (!current.includes(label)) {
+            item.note = `${current}、${label}`;
+          }
+          saveState();
+          const noteInput = Array.from(document.querySelectorAll('input[data-field="note"]'))
+            .find((el) => el.dataset.section === section && el.dataset.itemId === itemId);
+          if (noteInput) {
+            noteInput.value = item.note;
+            noteInput.focus({ preventScroll: true });
+            const len = noteInput.value.length;
+            if (typeof noteInput.setSelectionRange === 'function') {
+              noteInput.setSelectionRange(len, len);
+            }
+          }
+          updatePreview({ resetManual: true, fromFormEdit: true });
+        } else if (action === 'move-up') {
+          if (idx <= 0) return;
+          const temp = arr[idx - 1];
+          arr[idx - 1] = arr[idx];
+          arr[idx] = temp;
+          saveState();
+          renderSection(section);
+          updatePreview({ resetManual: true, fromFormEdit: true });
+        } else if (action === 'move-down') {
+          if (idx >= arr.length - 1) return;
+          const temp = arr[idx + 1];
+          arr[idx + 1] = arr[idx];
+          arr[idx] = temp;
+          saveState();
+          renderSection(section);
+          updatePreview({ resetManual: true, fromFormEdit: true });
+        } else if (action === 'delete') {
+          const targetClassId = cls.id;
+          const [removed] = arr.splice(idx, 1);
+          saveState();
+          renderSection(section);
+          updatePreview({ resetManual: true, fromFormEdit: true });
+
+          let undone = false;
+          showToast(`已刪除「${LIST_SECTION_META[section].title}」中的一筆項目`, {
+            duration: 4500,
+            actionLabel: '復原',
+            onAction: () => {
+              if (undone) return;
+              undone = true;
+              const restoreClass = state.classes.find((c) => c.id === targetClassId);
+              if (!restoreClass) return;
+              if (!Array.isArray(restoreClass.draft[section])) restoreClass.draft[section] = [];
+              if (!restoreClass.draft[section].some((x) => x.id === removed.id)) {
+                restoreClass.draft[section].splice(Math.min(idx, restoreClass.draft[section].length), 0, removed);
+              }
+              saveState();
+              if (getActiveClass().id === targetClassId) {
+                renderSection(section);
+                updatePreview({ resetManual: true, fromFormEdit: true });
+              }
+              showToast('已復原剛才刪除的項目');
+            }
+          });
+        }
+      }
+
+      // ===== 主題新增、編輯、刪除與排序 =====
+      function moveSection(secId, delta, { scrollCard = false } = {}) {
+        const cls = getActiveClass();
+        const order = normalizeSectionOrder(cls.draft.sectionOrder, cls.draft.textTopics);
+        const idx = order.indexOf(secId);
+        if (idx === -1) return;
+        const targetIdx = idx + delta;
+        if (targetIdx < 0 || targetIdx >= order.length) return;
+
+        const temp = order[targetIdx];
+        order[targetIdx] = order[idx];
+        order[idx] = temp;
+        cls.draft.sectionOrder = order;
+        lastMovedSectionId = secId;
+
+        saveState();
+        renderSectionsContainer();
+        updatePreview({ resetManual: true, fromFormEdit: true });
+
+        if (isVisible(document.getElementById('order-modal'))) {
+          renderOrderList();
+        }
+        if (scrollCard) {
+          const card = Array.from(document.querySelectorAll('section[data-section-card]'))
+            .find((el) => el.dataset.sectionCard === secId);
+          if (card && typeof card.scrollIntoView === 'function') {
+            card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          }
+        }
+      }
+
+      function resetSectionOrder() {
+        const cls = getActiveClass();
+        const textTopics = Array.isArray(cls.draft.textTopics) ? cls.draft.textTopics : [];
+        const currentOrder = normalizeSectionOrder(cls.draft.sectionOrder, textTopics);
+        const validSet = new Set(currentOrder);
+        const nextOrder = [];
+        const seen = new Set();
+
+        DEFAULT_SECTION_ORDER.forEach((id) => {
+          if (validSet.has(id) && !seen.has(id)) {
+            seen.add(id);
+            nextOrder.push(id);
+          }
+        });
+        currentOrder.forEach((id) => {
+          if (!seen.has(id)) {
+            seen.add(id);
+            nextOrder.push(id);
+          }
+        });
+
+        cls.draft.sectionOrder = nextOrder;
+        saveState();
+        renderSectionsContainer();
+        if (isVisible(document.getElementById('order-modal'))) {
+          renderOrderList();
+        }
+        updatePreview({ resetManual: true, fromFormEdit: true });
+        showToast('已還原預設主題順序');
+      }
+
+      function deleteTextTopic(topicId) {
+        const cls = getActiveClass();
+        const targetClassId = cls.id;
+        const topic = (cls.draft.textTopics || []).find((t) => t.id === topicId);
+        if (!topic) return;
+
+        const performDelete = () => {
+          const targetClass = state.classes.find((c) => c.id === targetClassId);
+          if (!targetClass || !Array.isArray(targetClass.draft.textTopics)) return;
+          const tIdx = targetClass.draft.textTopics.findIndex((t) => t.id === topicId);
+          if (tIdx === -1) return;
+          const [deletedTopic] = targetClass.draft.textTopics.splice(tIdx, 1);
+          const order = normalizeSectionOrder(targetClass.draft.sectionOrder, [...targetClass.draft.textTopics, deletedTopic]);
+          const oIdx = order.indexOf(topicId);
+          targetClass.draft.sectionOrder = order.filter((id) => id !== topicId);
+
+          saveState();
+          if (getActiveClass().id === targetClassId) {
+            renderSectionsContainer();
+            updatePreview({ resetManual: true, fromFormEdit: true });
+            if (isVisible(document.getElementById('order-modal'))) {
+              renderOrderList();
+            }
+          }
+
+          let undone = false;
+          const label = `${deletedTopic.icon}${deletedTopic.title}`;
+          showToast(`已刪除主題「${label}」`, {
+            duration: 5500,
+            actionLabel: '復原',
+            onAction: () => {
+              if (undone) return;
+              undone = true;
+              const restoreClass = state.classes.find((c) => c.id === targetClassId);
+              if (!restoreClass) return;
+              if (!Array.isArray(restoreClass.draft.textTopics)) restoreClass.draft.textTopics = [];
+              if (!restoreClass.draft.textTopics.some((t) => t.id === deletedTopic.id)) {
+                restoreClass.draft.textTopics.splice(Math.min(tIdx, restoreClass.draft.textTopics.length), 0, deletedTopic);
+              }
+              const restoredOrder = normalizeSectionOrder(restoreClass.draft.sectionOrder, restoreClass.draft.textTopics)
+                .filter((id) => id !== deletedTopic.id);
+              const insertAt = oIdx >= 0 ? Math.min(oIdx, restoredOrder.length) : restoredOrder.length;
+              restoredOrder.splice(insertAt, 0, deletedTopic.id);
+              restoreClass.draft.sectionOrder = restoredOrder;
+
+              saveState();
+              if (getActiveClass().id === targetClassId) {
+                renderSectionsContainer();
+                updatePreview({ resetManual: true, fromFormEdit: true });
+                if (isVisible(document.getElementById('order-modal'))) {
+                  renderOrderList();
+                }
+              }
+              showToast(`已復原主題「${label}」`);
+            }
+          });
+        };
+
+        if (toSafeString(topic.content).trim()) {
+          openConfirmModal({
+            title: `刪除主題「${topic.icon}${topic.title}」？`,
+            message: '這個主題裡已有輸入內容；刪除後幾秒內仍可按「復原」連同位置與內容一起找回。',
+            confirmLabel: '確定刪除',
+            confirmTone: 'danger',
+            onConfirm: performDelete
+          });
+        } else {
+          performDelete();
+        }
+      }
+
+      function submitTopicModal() {
+        const iconInput = document.getElementById('input-topic-icon');
+        const titleInput = document.getElementById('input-topic-title');
+        const errorEl = document.getElementById('topic-form-error');
+        const icon = iconInput.value.trim();
+        const title = cleanTopicTitle(titleInput.value);
+
+        if (!title) {
+          errorEl.textContent = '請輸入主題名稱';
+          setVisible(errorEl, true);
+          titleInput.focus();
+          return;
+        }
+        setVisible(errorEl, false);
+
+        const cls = getActiveClass();
+        if (!Array.isArray(cls.draft.textTopics)) cls.draft.textTopics = [];
+        const order = normalizeSectionOrder(cls.draft.sectionOrder, cls.draft.textTopics);
+
+        if (topicModalState.mode === 'add') {
+          const newTopic = createEmptyTextTopic({
+            icon,
+            title,
+            content: '',
+            placeholder: topicModalState.placeholder || '輸入內容……（留白則不顯示）'
+          });
+          cls.draft.textTopics.push(newTopic);
+          if (topicModalState.position === 'start') {
+            order.unshift(newTopic.id);
+          } else {
+            order.push(newTopic.id);
+          }
+          cls.draft.sectionOrder = order;
+          lastMovedSectionId = newTopic.id;
+
+          saveState();
+          closeTopicModal();
+          renderSectionsContainer();
+          updatePreview({ resetManual: true, fromFormEdit: true });
+          if (isVisible(document.getElementById('order-modal'))) {
+            renderOrderList();
+          }
+          showToast(`已新增主題「${icon}${title}」`);
+
+          const newCard = Array.from(document.querySelectorAll('section[data-section-card]'))
+            .find((el) => el.dataset.sectionCard === newTopic.id);
+          if (newCard && typeof newCard.scrollIntoView === 'function') {
+            newCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+          const textarea = newCard ? newCard.querySelector('textarea[data-topic-content-id]') : null;
+          if (textarea) textarea.focus({ preventScroll: true });
+        } else {
+          const topic = cls.draft.textTopics.find((t) => t.id === topicModalState.topicId);
+          if (!topic) {
+            closeTopicModal();
+            return;
+          }
+          topic.icon = icon;
+          topic.title = title;
+          lastMovedSectionId = topic.id;
+
+          saveState();
+          closeTopicModal();
+          renderSectionsContainer();
+          updatePreview({ resetManual: true, fromFormEdit: true });
+          if (isVisible(document.getElementById('order-modal'))) {
+            renderOrderList();
+          }
+          showToast(`已更新主題為「${icon}${title}」`);
+        }
+      }
+
+      function handleTutoringInput(e) {
+        const input = e.target;
+        const field = input.dataset && input.dataset.tutoringField;
+        const slotId = input.dataset && input.dataset.slotId;
+        if (!field || !slotId) return;
+
+        const cls = getActiveClass();
+        const slot = (cls.footer.tutoringSlots || []).find((x) => x.id === slotId);
+        if (!slot) return;
+
+        slot[field] = input.value;
+        if (field === 'startTime' || field === 'endTime') {
+          const listEl = document.getElementById('footer-tutoring-list');
+          if (listEl) {
+            const clearBtn = Array.from(listEl.querySelectorAll('button[data-clear-time-btn]'))
+              .find((btn) => btn.dataset.clearTimeBtn === slot.id);
+            setVisible(clearBtn, Boolean(slot.startTime || slot.endTime));
+
+            const warningEl = Array.from(listEl.querySelectorAll('p[data-time-warning]'))
+              .find((el) => el.dataset.timeWarning === slot.id);
+            setVisible(warningEl, Boolean(slot.startTime && slot.endTime && slot.startTime > slot.endTime));
+          }
+        }
+
+        saveState();
+        updateFooterSummary();
+        updatePreview({ resetManual: true, fromFormEdit: true });
+      }
+
+      function handleTutoringClick(e) {
+        const btn = e.target.closest('button[data-tutoring-action]');
+        if (!btn) return;
+        const action = btn.dataset.tutoringAction;
+        const slotId = btn.dataset.slotId;
+        const cls = getActiveClass();
+        const arr = cls.footer.tutoringSlots;
+        if (!Array.isArray(arr)) return;
+        const idx = arr.findIndex((x) => x.id === slotId);
+        if (idx === -1) return;
+        const slot = arr[idx];
+
+        if (action === 'day') {
+          const day = btn.dataset.value;
+          if (!WEEKDAYS.includes(day)) return;
+          const isSameDay = slot.mode !== 'custom' && slot.day === day;
+          slot.mode = 'weekday';
+          slot.day = isSameDay ? '' : day;
+          saveState();
+          renderTutoringSlots();
+          updateFooterSummary();
+          updatePreview({ resetManual: true, fromFormEdit: true });
+        } else if (action === 'custom') {
+          slot.mode = 'custom';
+          saveState();
+          renderTutoringSlots();
+          updateFooterSummary();
+          updatePreview({ resetManual: true, fromFormEdit: true });
+          const customInput = Array.from(document.querySelectorAll('input[data-tutoring-field="customText"]'))
+            .find((el) => el.dataset.slotId === slotId);
+          if (customInput) customInput.focus();
+        } else if (action === 'clear-time') {
+          slot.startTime = '';
+          slot.endTime = '';
+          saveState();
+          renderTutoringSlots();
+          updateFooterSummary();
+          updatePreview({ resetManual: true, fromFormEdit: true });
+        } else if (action === 'up') {
+          if (idx <= 0) return;
+          const temp = arr[idx - 1];
+          arr[idx - 1] = arr[idx];
+          arr[idx] = temp;
+          saveState();
+          renderTutoringSlots();
+          updatePreview({ resetManual: true, fromFormEdit: true });
+        } else if (action === 'down') {
+          if (idx >= arr.length - 1) return;
+          const temp = arr[idx + 1];
+          arr[idx + 1] = arr[idx];
+          arr[idx] = temp;
+          saveState();
+          renderTutoringSlots();
+          updatePreview({ resetManual: true, fromFormEdit: true });
+        } else if (action === 'delete') {
+          const targetClassId = cls.id;
+          const [removed] = arr.splice(idx, 1);
+          saveState();
+          renderTutoringSlots();
+          updateFooterSummary();
+          updatePreview({ resetManual: true, fromFormEdit: true });
+
+          let undone = false;
+          showToast('已刪除一筆輔導時段', {
+            duration: 4500,
+            actionLabel: '復原',
+            onAction: () => {
+              if (undone) return;
+              undone = true;
+              const restoreClass = state.classes.find((c) => c.id === targetClassId);
+              if (!restoreClass) return;
+              if (!Array.isArray(restoreClass.footer.tutoringSlots)) restoreClass.footer.tutoringSlots = [];
+              if (!restoreClass.footer.tutoringSlots.some((x) => x.id === removed.id)) {
+                restoreClass.footer.tutoringSlots.splice(Math.min(idx, restoreClass.footer.tutoringSlots.length), 0, removed);
+              }
+              saveState();
+              if (getActiveClass().id === targetClassId) {
+                renderTutoringSlots();
+                updateFooterSummary();
+                updatePreview({ resetManual: true, fromFormEdit: true });
+              }
+              showToast('已復原剛才刪除的輔導時段');
+            }
+          });
+        }
+      }
+
+      async function handleHistoryClick(e) {
+        const btn = e.target.closest('button[data-record-action]');
+        if (!btn) return;
+        const action = btn.dataset.recordAction;
+        const recordId = btn.dataset.recordId;
+        const cls = getActiveClass();
+        const records = Array.isArray(cls.records) ? cls.records : [];
+        const idx = records.findIndex((r) => r.id === recordId);
+        if (idx === -1) return;
+        const rec = records[idx];
+
+        if (action === 'copy') {
+          const ok = await copyText(rec.text);
+          showToast(ok ? '已複製這筆歷史通知文字！' : '複製失敗，請改用長按選取文字複製');
+        } else if (action === 'load') {
+          if (!rec.draftSnapshot) {
+            showToast('這筆紀錄沒有可還原的草稿結構');
+            return;
+          }
+          const targetClassId = cls.id;
+          const prevDraft = deepClone(cls.draft);
+          cls.draft = {
+            ...normalizeDraft(deepClone(rec.draftSnapshot)),
+            isPreviewEdited: false,
+            previewManualText: ''
+          };
+          saveState();
+          closeHistoryModal();
+          renderActiveClassView();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+
+          let undone = false;
+          showToast('已叫出歷史草稿，直接改頁數即可使用', {
+            duration: 5000,
+            actionLabel: '復原原草稿',
+            onAction: () => {
+              if (undone) return;
+              undone = true;
+              const restoreClass = state.classes.find((c) => c.id === targetClassId);
+              if (!restoreClass) return;
+              restoreClass.draft = prevDraft;
+              saveState();
+              if (getActiveClass().id === targetClassId) {
+                renderActiveClassView();
+              }
+              showToast('已復原原本的草稿');
+            }
+          });
+        } else if (action === 'delete') {
+          const targetClassId = cls.id;
+          openConfirmModal({
+            title: '刪除這筆歷史紀錄？',
+            message: `時間：${formatDateTime(rec.createdAt)}。刪除後幾秒內仍可按「復原」。`,
+            confirmLabel: '確定刪除',
+            confirmTone: 'danger',
+            onConfirm: () => {
+              const targetClass = state.classes.find((c) => c.id === targetClassId);
+              if (!targetClass || !Array.isArray(targetClass.records)) return;
+              const delIdx = targetClass.records.findIndex((r) => r.id === recordId);
+              if (delIdx === -1) return;
+              const [removed] = targetClass.records.splice(delIdx, 1);
+              saveState();
+              renderTopBadges();
+              if (isVisible(document.getElementById('history-modal'))) {
+                renderHistoryList();
+              }
+
+              let undone = false;
+              showToast('已刪除一筆紀錄', {
+                duration: 4500,
+                actionLabel: '復原',
+                onAction: () => {
+                  if (undone) return;
+                  undone = true;
+                  const restoreClass = state.classes.find((c) => c.id === targetClassId);
+                  if (!restoreClass) return;
+                  if (!Array.isArray(restoreClass.records)) restoreClass.records = [];
+                  if (!restoreClass.records.some((r) => r.id === removed.id)) {
+                    restoreClass.records.splice(Math.min(delIdx, restoreClass.records.length), 0, removed);
+                  }
+                  saveState();
+                  renderTopBadges();
+                  if (isVisible(document.getElementById('history-modal'))) {
+                    renderHistoryList();
+                  }
+                  showToast('已復原剛才刪除的紀錄');
+                }
+              });
+            }
+          });
+        }
+      }
+
+      // ===== 綁定事件 =====
+      function bindEvents() {
+        // 異常提示重新整理鈕
+        const reloadBtn = document.getElementById('btn-reload-app');
+        if (reloadBtn) {
+          reloadBtn.addEventListener('click', () => window.location.reload());
+        }
+
+        // 班級切換與新增／刪除
+        document.getElementById('class-tabs-container').addEventListener('click', (e) => {
+          const tab = e.target.closest('button[data-class-id]');
+          if (!tab) return;
+          switchClass(tab.dataset.classId);
+        });
+        document.getElementById('btn-add-class').addEventListener('click', addNewClass);
+        document.getElementById('btn-delete-class').addEventListener('click', deleteCurrentClass);
+
+        // 跳轉預覽與開啟紀錄
+        document.getElementById('btn-jump-preview').addEventListener('click', () => {
+          const previewSection = document.getElementById('preview-section');
+          if (previewSection && typeof previewSection.scrollIntoView === 'function') {
+            previewSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
+        });
+        document.getElementById('btn-open-history').addEventListener('click', openHistoryModal);
+        document.getElementById('btn-close-history').addEventListener('click', closeHistoryModal);
+
+        // 主題新增與調整順序按鈕
+        document.getElementById('btn-open-order').addEventListener('click', openOrderModal);
+        document.getElementById('btn-close-order-modal').addEventListener('click', closeOrderModal);
+        document.getElementById('btn-done-order').addEventListener('click', closeOrderModal);
+        document.getElementById('btn-reset-order').addEventListener('click', resetSectionOrder);
+        document.getElementById('btn-add-topic-top').addEventListener('click', openAddTopicModal);
+        document.getElementById('btn-add-topic-bottom').addEventListener('click', openAddTopicModal);
+
+        // 調整順序彈窗內委派事件
+        document.getElementById('order-list-container').addEventListener('click', (e) => {
+          const btn = e.target.closest('button[data-order-action]');
+          if (!btn) return;
+          const action = btn.dataset.orderAction;
+          const secId = btn.dataset.sectionId;
+          if (!secId) return;
+          if (action === 'up') moveSection(secId, -1);
+          else if (action === 'down') moveSection(secId, 1);
+          else if (action === 'edit') openEditTopicModal(secId);
+        });
+
+        // 新增／編輯主題彈窗事件
+        document.getElementById('btn-close-topic-modal').addEventListener('click', closeTopicModal);
+        document.getElementById('btn-cancel-topic-modal').addEventListener('click', closeTopicModal);
+        document.getElementById('btn-save-topic-modal').addEventListener('click', submitTopicModal);
+
+        document.getElementById('topic-presets-section').addEventListener('click', (e) => {
+          const btn = e.target.closest('button[data-preset-idx]');
+          if (!btn) return;
+          const tpl = TOPIC_TEMPLATES[Number(btn.dataset.presetIdx)];
+          if (!tpl) return;
+          document.getElementById('input-topic-icon').value = tpl.icon;
+          document.getElementById('input-topic-title').value = tpl.title;
+          topicModalState.placeholder = tpl.placeholder;
+          setVisible(document.getElementById('topic-form-error'), false);
+          renderTopicEmojiGrid();
+          document.getElementById('input-topic-title').focus();
+        });
+
+        document.getElementById('topic-emoji-grid').addEventListener('click', (e) => {
+          const btn = e.target.closest('button[data-emoji-pick]');
+          if (!btn) return;
+          document.getElementById('input-topic-icon').value = btn.dataset.emojiPick || '';
+          renderTopicEmojiGrid();
+        });
+
+        document.getElementById('input-topic-icon').addEventListener('input', renderTopicEmojiGrid);
+        document.getElementById('input-topic-title').addEventListener('input', () => {
+          setVisible(document.getElementById('topic-form-error'), false);
+        });
+        document.getElementById('input-topic-title').addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' && !e.isComposing) {
+            e.preventDefault();
+            submitTopicModal();
+          }
+        });
+
+        document.getElementById('topic-position-section').addEventListener('click', (e) => {
+          const btn = e.target.closest('button[data-topic-position]');
+          if (!btn) return;
+          topicModalState.position = btn.dataset.topicPosition === 'start' ? 'start' : 'end';
+          syncTopicPositionButtons();
+        });
+
+        // 動態主題容器事件委派（文字主題內容、主題排序／編輯／刪除、清單項目新增與操作）
+        const sectionsContainer = document.getElementById('sections-container');
+        const handleDynamicInput = (e) => {
+          const target = e.target;
+          if (target.dataset && target.dataset.topicContentId) {
+            const topicId = target.dataset.topicContentId;
+            const cls = getActiveClass();
+            const topic = (cls.draft.textTopics || []).find((t) => t.id === topicId);
+            if (!topic) return;
+            topic.content = target.value;
+            autoResize(target);
+            saveState();
+            updatePreview({ resetManual: true, fromFormEdit: true });
+            return;
+          }
+          handleSectionInput(e);
+        };
+        sectionsContainer.addEventListener('input', handleDynamicInput);
+        sectionsContainer.addEventListener('change', handleDynamicInput);
+        sectionsContainer.addEventListener('compositionend', handleDynamicInput);
+
+        sectionsContainer.addEventListener('click', (e) => {
+          const secBtn = e.target.closest('button[data-sec-action]');
+          if (secBtn) {
+            const action = secBtn.dataset.secAction;
+            const secId = secBtn.dataset.sectionId;
+            if (!secId) return;
+            if (action === 'move-sec-up') moveSection(secId, -1, { scrollCard: true });
+            else if (action === 'move-sec-down') moveSection(secId, 1, { scrollCard: true });
+            else if (action === 'edit-topic') openEditTopicModal(secId);
+            else if (action === 'delete-topic') deleteTextTopic(secId);
+            return;
+          }
+
+          const addBtn = e.target.closest('button[data-add-section]');
+          if (addBtn) {
+            const section = addBtn.dataset.addSection;
+            if (!SECTIONS.includes(section)) return;
+            const cls = getActiveClass();
+            if (!Array.isArray(cls.draft[section])) cls.draft[section] = [];
+            const defaultType = LIST_SECTION_META[section].defaultType;
+            const newItem = createEmptyItem(defaultType);
+            cls.draft[section].push(newItem);
+            saveState();
+            renderSection(section);
+            updatePreview({ resetManual: true, fromFormEdit: true });
+            const card = Array.from(document.querySelectorAll('div[data-card-id]'))
+              .find((el) => el.dataset.cardId === newItem.id);
+            if (card && typeof card.scrollIntoView === 'function') {
+              card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }
+            return;
+          }
+
+          handleSectionClick(e);
+        });
+
+        // 固定尾段折疊開關
+        document.getElementById('btn-toggle-footer').addEventListener('click', () => {
+          footerPanelOpen = !footerPanelOpen;
+          setVisible(document.getElementById('footer-settings-panel'), footerPanelOpen);
+          document.getElementById('btn-toggle-footer').setAttribute('aria-expanded', footerPanelOpen ? 'true' : 'false');
+          document.getElementById('footer-chevron').style.transform = footerPanelOpen ? 'rotate(180deg)' : '';
+        });
+
+        // 班級名稱修改
+        const classNameEl = document.getElementById('input-class-name');
+        const syncClassName = () => {
+          const cls = getActiveClass();
+          cls.name = classNameEl.value.trim() || '未命名班級';
+          saveState();
+          renderClassTabs();
+          updateFooterSummary();
+        };
+        classNameEl.addEventListener('input', syncClassName);
+        classNameEl.addEventListener('change', syncClassName);
+        classNameEl.addEventListener('compositionend', syncClassName);
+
+        // 輔導時段地點新增與委派
+        document.getElementById('btn-add-tutoring-slot').addEventListener('click', () => {
+          const cls = getActiveClass();
+          if (!Array.isArray(cls.footer.tutoringSlots)) cls.footer.tutoringSlots = [];
+          const newSlot = createEmptyTutoringSlot('weekday');
+          cls.footer.tutoringSlots.push(newSlot);
+          saveState();
+          renderTutoringSlots();
+          updateFooterSummary();
+          updatePreview({ resetManual: true, fromFormEdit: true });
+          const card = Array.from(document.querySelectorAll('div[data-slot-card-id]'))
+            .find((el) => el.dataset.slotCardId === newSlot.id);
+          if (card && typeof card.scrollIntoView === 'function') {
+            card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          }
+        });
+
+        const tutoringListEl = document.getElementById('footer-tutoring-list');
+        tutoringListEl.addEventListener('input', handleTutoringInput);
+        tutoringListEl.addEventListener('change', handleTutoringInput);
+        tutoringListEl.addEventListener('compositionend', handleTutoringInput);
+        tutoringListEl.addEventListener('click', handleTutoringClick);
+
+        // 電話、任課師、班導師同步
+        [
+          { id: 'input-phone', key: 'phone' },
+          { id: 'input-subject-teacher', key: 'subjectTeacher' },
+          { id: 'input-homeroom-teacher', key: 'homeroomTeacher' }
+        ].forEach(({ id, key }) => {
+          const el = document.getElementById(id);
+          if (!el) return;
+          const sync = () => {
+            const cls = getActiveClass();
+            cls.footer[key] = el.value;
+            saveState();
+            updateFooterSummary();
+            updatePreview({ resetManual: true, fromFormEdit: true });
+          };
+          el.addEventListener('input', sync);
+          el.addEventListener('change', sync);
+          el.addEventListener('compositionend', sync);
+        });
+
+        // 預覽區手動編輯
+        const previewEl = document.getElementById('preview-textarea');
+        const syncManualPreview = () => {
+          const cls = getActiveClass();
+          cls.draft.isPreviewEdited = true;
+          cls.draft.previewManualText = previewEl.value;
+          saveState();
+          updatePreview();
+        };
+        previewEl.addEventListener('input', syncManualPreview);
+        previewEl.addEventListener('change', syncManualPreview);
+        previewEl.addEventListener('compositionend', syncManualPreview);
+
+        // 重新同步預覽
+        document.getElementById('btn-resync-preview').addEventListener('click', () => {
+          const cls = getActiveClass();
+          cls.draft.isPreviewEdited = false;
+          cls.draft.previewManualText = '';
+          saveState();
+          updatePreview();
+          showToast('已重新同步為最新欄位內容');
+        });
+
+        // 大複製按鈕
+        document.getElementById('btn-copy-preview').addEventListener('click', async () => {
+          const text = previewEl.value;
+          const ok = await copyText(text);
+          if (!ok) {
+            if (text.trim()) {
+              showToast('自動複製失敗，請點文字框長按全選複製');
+            }
+            return;
+          }
+
+          const btn = document.getElementById('btn-copy-preview');
+          const icon = document.getElementById('btn-copy-icon');
+          const label = document.getElementById('btn-copy-label');
+          if (copyResetTimer) window.clearTimeout(copyResetTimer);
+
+          icon.textContent = '✓';
+          label.textContent = '已複製！可直接貼上發送';
+          btn.classList.remove('bg-emerald-600', 'hover:bg-emerald-700');
+          btn.classList.add('bg-teal-700');
+          showToast('已複製完整通知文字！');
+
+          copyResetTimer = window.setTimeout(() => {
+            icon.textContent = '📄';
+            label.textContent = '複製完整通知文字';
+            btn.classList.remove('bg-teal-700');
+            btn.classList.add('bg-emerald-600', 'hover:bg-emerald-700');
+            copyResetTimer = null;
+          }, 1800);
+        });
+
+        // 存成紀錄與清空草稿
+        document.getElementById('btn-save-record').addEventListener('click', saveCurrentRecord);
+        document.getElementById('btn-clear-draft').addEventListener('click', clearCurrentDraft);
+
+        // 歷史紀錄列表動作
+        document.getElementById('history-list-container').addEventListener('click', handleHistoryClick);
+
+        // 確認彈窗按鈕
+        document.getElementById('btn-confirm-cancel').addEventListener('click', closeConfirmModal);
+        document.getElementById('btn-confirm-ok').addEventListener('click', () => {
+          const fn = confirmHandler;
+          closeConfirmModal();
+          if (typeof fn === 'function') fn();
+        });
+
+        // 點擊遮罩背景關閉彈窗
+        document.getElementById('history-modal').addEventListener('click', (e) => {
+          if (e.target === e.currentTarget) closeHistoryModal();
+        });
+        document.getElementById('order-modal').addEventListener('click', (e) => {
+          if (e.target === e.currentTarget) closeOrderModal();
+        });
+        document.getElementById('topic-modal').addEventListener('click', (e) => {
+          if (e.target === e.currentTarget) closeTopicModal();
+        });
+        document.getElementById('confirm-modal').addEventListener('click', (e) => {
+          if (e.target === e.currentTarget) closeConfirmModal();
+        });
+
+        // Toast 復原按鈕（執行一次即清除，防止連點重複插入）
+        document.getElementById('toast-action-btn').addEventListener('click', () => {
+          const fn = toastActionHandler;
+          hideToast();
+          if (typeof fn === 'function') fn();
+        });
+
+        // 鍵盤 Escape 關閉最上層彈窗
+        document.addEventListener('keydown', (e) => {
+          if (e.key !== 'Escape') return;
+          if (isVisible(document.getElementById('confirm-modal'))) {
+            closeConfirmModal();
+          } else if (isVisible(document.getElementById('topic-modal'))) {
+            closeTopicModal();
+          } else if (isVisible(document.getElementById('order-modal'))) {
+            closeOrderModal();
+          } else if (isVisible(document.getElementById('history-modal'))) {
+            closeHistoryModal();
+          }
+        });
+
+        // 視窗尺寸與字型載入後重算高度，避免預覽框文字被裁切
+        window.addEventListener('resize', scheduleAutoResizeAll);
+        window.addEventListener('orientationchange', scheduleAutoResizeAll);
+        window.addEventListener('load', scheduleAutoResizeAll);
+        if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === 'function') {
+          document.fonts.ready.then(scheduleAutoResizeAll).catch(() => {});
+        }
+        if (typeof ResizeObserver === 'function') {
+          try {
+            const ro = new ResizeObserver(scheduleAutoResizeAll);
+            ro.observe(document.body);
+          } catch (_) {
+            // 忽略舊版瀏覽器觀察失敗
+          }
+        }
+      }
+
+      // ===== 啟動流程 =====
+      function init() {
+        try {
+          state = loadState();
+          bindEvents();
+          renderActiveClassView();
+          saveState();
+        } catch (err) {
+          console.error('Initialization failed:', err);
+          const banner = document.getElementById('fatal-error-banner');
+          const msg = document.getElementById('fatal-error-text');
+          if (msg) msg.textContent = '初始化時遇到問題，請重新整理頁面（已保護現有資料）。';
+          setVisible(banner, true);
+        }
+      }
+
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init);
+      } else {
+        init();
+      }
+    })();
+  </script>
+</body>
+</html>
